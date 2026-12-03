@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "248203815147",
+    "project_id": "droidlink-p2p",
+    "storage_bucket": "droidlink-p2p.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:248203815147:android:e626f18189b0540afd76ae",
+        "android_client_info": {
+          "package_name": "com.aistudio.droidlink.qrxvkp"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "248203815147-9su13vbg139lj6b8istd5nks4sgfkdrt.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.aistudio.droidlink.qrxvkp",
+            "certificate_hash": "42b08c6a2838439a27e86c180036dd3aab0c843d"
+          }
+        },
+        {
+          "client_id": "248203815147-5eeghlu11feq71jmf0uae6jqslle4sig.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCn-H_1jA9K_OqhxB4OKKHrcjolhSkz930"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "248203815147-5eeghlu11feq71jmf0uae6jqslle4sig.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

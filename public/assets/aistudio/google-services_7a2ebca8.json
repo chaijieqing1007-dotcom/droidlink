@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "248203815147",
+    "project_id": "droidlink-p2p",
+    "storage_bucket": "droidlink-p2p.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:248203815147:android:e626f18189b0540afd76ae",
+        "android_client_info": {
+          "package_name": "com.aistudio.droidlink.qrxvkp"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCn-H_1jA9K_OqhxB4OKKHrcjolhSkz930"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

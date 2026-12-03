@@ -1,0 +1,176 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny all by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidPinHash(val) {
+      return val is string && (val.size() == 0 || (val.size() == 64 && val.matches('^[a-f0-9]{64}$')));
+    }
+
+    function isValidRoomStatus(status) {
+      return status in ['waiting', 'joining', 'offering', 'answering', 'connected', 'closed'];
+    }
+
+    function isValidSignalingRoom(data) {
+      return data.keys().hasAll([
+               'hostUid', 'viewerUid', 'pinHash', 'viewerPinHash',
+               'offerSdp', 'answerSdp', 'status', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'hostUid', 'viewerUid', 'pinHash', 'viewerPinHash',
+               'offerSdp', 'answerSdp', 'status', 'createdAt', 'updatedAt'
+             ]) &&
+             data.hostUid is string && data.hostUid.size() >= 1 && data.hostUid.size() <= 128 &&
+             data.viewerUid is string && data.viewerUid.size() <= 128 &&
+             isValidPinHash(data.pinHash) &&
+             isValidPinHash(data.viewerPinHash) &&
+             data.offerSdp is string && data.offerSdp.size() <= 65536 &&
+             data.answerSdp is string && data.answerSdp.size() <= 65536 &&
+             data.status is string && isValidRoomStatus(data.status) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidCandidate(data) {
+      return data.keys().hasAll([
+               'senderUid', 'hostUid', 'viewerUid', 'role',
+               'sdpMid', 'sdpMLineIndex', 'candidate', 'createdAt'
+             ]) &&
+             data.keys().hasOnly([
+               'senderUid', 'hostUid', 'viewerUid', 'role',
+               'sdpMid', 'sdpMLineIndex', 'candidate', 'createdAt'
+             ]) &&
+             data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128 &&
+             data.hostUid is string && data.hostUid.size() >= 1 && data.hostUid.size() <= 128 &&
+             data.viewerUid is string && data.viewerUid.size() >= 1 && data.viewerUid.size() <= 128 &&
+             data.role in ['host', 'viewer'] &&
+             data.sdpMid is string && data.sdpMid.size() <= 64 &&
+             data.sdpMLineIndex is int && data.sdpMLineIndex >= 0 && data.sdpMLineIndex <= 32 &&
+             data.candidate is string && data.candidate.size() >= 1 && data.candidate.size() <= 4096 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    match /rooms/{roomId} {
+      allow get: if isSignedIn() &&
+                    isValidId(roomId) &&
+                    (existing().hostUid == request.auth.uid ||
+                     (existing().viewerUid != '' && existing().viewerUid == request.auth.uid));
+
+      allow list: if isSignedIn() && existing().hostUid == request.auth.uid;
+
+      allow create: if isSignedIn() &&
+                       isValidId(roomId) &&
+                       isValidSignalingRoom(incoming()) &&
+                       incoming().hostUid == request.auth.uid &&
+                       incoming().viewerUid == '' &&
+                       incoming().viewerPinHash == '' &&
+                       incoming().offerSdp == '' &&
+                       incoming().answerSdp == '' &&
+                       incoming().status == 'waiting';
+
+      allow update: if isSignedIn() &&
+                       isValidId(roomId) &&
+                       isValidSignalingRoom(incoming()) &&
+                       incoming().hostUid == existing().hostUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         // Action 1: Host resets room or updates offer/status (not once closed unless resetting)
+                         (existing().hostUid == request.auth.uid &&
+                          (
+                            // Sub-action: Host resets room for a fresh session
+                            (incoming().viewerUid == '' &&
+                             incoming().viewerPinHash == '' &&
+                             incoming().offerSdp == '' &&
+                             incoming().answerSdp == '' &&
+                             incoming().status == 'waiting' &&
+                             incoming().diff(existing()).affectedKeys().hasOnly([
+                               'viewerUid', 'viewerPinHash', 'pinHash', 'offerSdp', 'answerSdp', 'status', 'updatedAt'
+                             ])) ||
+                            // Sub-action: Host publishes offer or status while room is active
+                            (existing().status != 'closed' &&
+                             incoming().pinHash == existing().pinHash &&
+                             incoming().viewerUid == existing().viewerUid &&
+                             incoming().viewerPinHash == existing().viewerPinHash &&
+                             incoming().answerSdp == existing().answerSdp &&
+                             incoming().diff(existing()).affectedKeys().hasOnly(['offerSdp', 'status', 'updatedAt']))
+                          )) ||
+                         // Action 2: Viewer claims an unclaimed (or re-claims own) open/PIN-matched room
+                         (existing().status != 'closed' &&
+                          (existing().viewerUid == '' || existing().viewerUid == request.auth.uid) &&
+                          (existing().pinHash == '' || incoming().viewerPinHash == existing().pinHash) &&
+                          incoming().viewerUid == request.auth.uid &&
+                          incoming().pinHash == existing().pinHash &&
+                          incoming().status == 'joining' &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'viewerUid', 'viewerPinHash', 'status', 'updatedAt'
+                          ])) ||
+                         // Action 3: Claimed Viewer writes SDP answer or connected status
+                         (existing().status != 'closed' &&
+                          existing().viewerUid != '' &&
+                          existing().viewerUid == request.auth.uid &&
+                          incoming().pinHash == existing().pinHash &&
+                          incoming().viewerUid == existing().viewerUid &&
+                          incoming().viewerPinHash == existing().viewerPinHash &&
+                          incoming().offerSdp == existing().offerSdp &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['answerSdp', 'status', 'updatedAt']))
+                       );
+
+      allow delete: if isSignedIn() &&
+                       isValidId(roomId) &&
+                       existing().hostUid == request.auth.uid;
+
+      match /candidates/{candidateId} {
+        allow get: if isSignedIn() &&
+                      isValidId(roomId) &&
+                      isValidId(candidateId) &&
+                      (existing().hostUid == request.auth.uid ||
+                       existing().viewerUid == request.auth.uid);
+
+        allow list: if isSignedIn() &&
+                       (existing().hostUid == request.auth.uid ||
+                        existing().viewerUid == request.auth.uid);
+
+        allow create: if isSignedIn() &&
+                         isValidId(roomId) &&
+                         isValidId(candidateId) &&
+                         isValidCandidate(incoming()) &&
+                         incoming().senderUid == request.auth.uid &&
+                         (incoming().hostUid == request.auth.uid ||
+                          incoming().viewerUid == request.auth.uid) &&
+                         exists(/databases/$(database)/documents/rooms/$(roomId)) &&
+                         get(/databases/$(database)/documents/rooms/$(roomId)).data.hostUid == incoming().hostUid &&
+                         get(/databases/$(database)/documents/rooms/$(roomId)).data.viewerUid == incoming().viewerUid &&
+                         ((incoming().role == 'host' && incoming().senderUid == incoming().hostUid) ||
+                          (incoming().role == 'viewer' && incoming().senderUid == incoming().viewerUid));
+
+        allow update: if false;
+
+        allow delete: if isSignedIn() &&
+                         isValidId(roomId) &&
+                         isValidId(candidateId) &&
+                         (existing().hostUid == request.auth.uid ||
+                          existing().viewerUid == request.auth.uid);
+      }
+    }
+  }
+}

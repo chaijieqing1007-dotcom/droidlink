@@ -1,0 +1,6 @@
+{
+  "name": "DroidLink",
+  "description": "Peer-to-peer Android screen sharing and remote control over WebRTC with room PIN protection.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

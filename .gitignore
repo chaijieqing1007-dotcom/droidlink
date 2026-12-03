@@ -1,0 +1,6 @@
+*-debug.log
+.gradle/
+build/
+app/build/
+.kotlin/
+.build-outputs/

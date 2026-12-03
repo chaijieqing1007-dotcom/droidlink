@@ -1,0 +1,1104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DroidLink Web Viewer</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --surface: #111827;
+      --surface-elevated: #1e293b;
+      --border: rgba(148, 163, 184, 0.22);
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --primary: #38bdf8;
+      --primary-strong: #0284c7;
+      --emerald: #10b981;
+      --amber: #f59e0b;
+      --danger: #ef4444;
+      --radius: 14px;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: radial-gradient(circle at top, #172554 0%, var(--bg) 52%);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 16px;
+      gap: 14px;
+    }
+
+    .shell {
+      width: 100%;
+      max-width: 1040px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .card {
+      background: rgba(17, 24, 39, 0.88);
+      backdrop-filter: blur(12px);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px 16px;
+    }
+
+    .header-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .brand-badge {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: rgba(56, 189, 248, 0.16);
+      border: 1px solid rgba(56, 189, 248, 0.4);
+      display: grid;
+      place-items: center;
+      color: var(--primary);
+      font-weight: 700;
+      font-size: 0.95rem;
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 1.08rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .brand p {
+      margin: 2px 0 0;
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+      font-size: 0.82rem;
+      color: var(--text);
+      max-width: 100%;
+    }
+
+    .dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--muted);
+      flex-shrink: 0;
+    }
+    .dot.connected { background: var(--emerald); box-shadow: 0 0 8px var(--emerald); }
+    .dot.busy { background: var(--primary); box-shadow: 0 0 8px var(--primary); }
+    .dot.error { background: var(--danger); box-shadow: 0 0 8px var(--danger); }
+
+    .auth-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .user-info {
+      font-size: 0.86rem;
+      color: var(--muted);
+    }
+
+    .user-info strong {
+      color: var(--text);
+    }
+
+    .segmented {
+      display: inline-flex;
+      background: var(--bg);
+      padding: 4px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      gap: 4px;
+    }
+
+    .segmented button {
+      background: transparent;
+      color: var(--muted);
+      border: none;
+      padding: 7px 14px;
+      border-radius: 7px;
+      font-size: 0.84rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .segmented button.active {
+      background: var(--primary-strong);
+      color: #fff;
+    }
+
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      margin-top: 12px;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      flex: 1 1 180px;
+    }
+
+    .field label {
+      font-size: 0.74rem;
+      color: var(--muted);
+      font-weight: 600;
+    }
+
+    input {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 0.9rem;
+      outline: none;
+    }
+
+    input:focus {
+      border-color: var(--primary);
+    }
+
+    button.btn {
+      padding: 10px 16px;
+      border-radius: 10px;
+      border: 1px solid transparent;
+      font-size: 0.88rem;
+      font-weight: 600;
+      cursor: pointer;
+      color: #fff;
+      background: var(--primary-strong);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: opacity 0.15s ease, transform 0.08s ease;
+    }
+
+    button.btn:active:not(:disabled) {
+      transform: scale(0.98);
+    }
+
+    button.btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    button.btn-secondary {
+      background: var(--surface-elevated);
+      border-color: var(--border);
+      color: var(--text);
+    }
+
+    button.btn-danger {
+      background: rgba(239, 68, 68, 0.2);
+      border-color: rgba(239, 68, 68, 0.45);
+      color: #fecaca;
+    }
+
+    .banner {
+      margin-top: 10px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      font-size: 0.84rem;
+      line-height: 1.4;
+      display: none;
+    }
+
+    .banner.show { display: block; }
+
+    .banner.warn {
+      background: rgba(245, 158, 11, 0.14);
+      border: 1px solid rgba(245, 158, 11, 0.4);
+      color: #fde68a;
+    }
+
+    .banner.err {
+      background: rgba(239, 68, 68, 0.14);
+      border: 1px solid rgba(239, 68, 68, 0.42);
+      color: #fecaca;
+    }
+
+    .viewport-card {
+      position: relative;
+      background: #020617;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      min-height: 440px;
+      height: 62vh;
+      display: grid;
+      place-items: center;
+      overflow: hidden;
+    }
+
+    #screen {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      touch-action: none;
+      user-select: none;
+      cursor: crosshair;
+      display: none;
+    }
+
+    #screen.active {
+      display: block;
+    }
+
+    .empty-state {
+      text-align: center;
+      padding: 24px;
+      max-width: 420px;
+      color: var(--muted);
+    }
+
+    .empty-state h2 {
+      margin: 0 0 8px;
+      font-size: 1.05rem;
+      color: var(--text);
+    }
+
+    .empty-state p {
+      margin: 0;
+      font-size: 0.85rem;
+      line-height: 1.45;
+    }
+
+    .tap-ring {
+      position: fixed;
+      width: 34px;
+      height: 34px;
+      margin-left: -17px;
+      margin-top: -17px;
+      border-radius: 50%;
+      border: 2px solid var(--primary);
+      background: rgba(56, 189, 248, 0.25);
+      pointer-events: none;
+      animation: ripple 0.35s ease-out forwards;
+      z-index: 9999;
+    }
+
+    @keyframes ripple {
+      from { transform: scale(0.5); opacity: 1; }
+      to { transform: scale(1.45); opacity: 0; }
+    }
+
+    .controls-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .controls-nav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .controls-text {
+      display: flex;
+      flex: 1 1 260px;
+      gap: 8px;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <!-- Top header -->
+    <div class="card">
+      <div class="header-row">
+        <div class="brand">
+          <div class="brand-badge">DL</div>
+          <div>
+            <h1>DroidLink Web Viewer</h1>
+            <p>Control your Android Host screen from any browser over WebRTC</p>
+          </div>
+        </div>
+        <div class="status-pill">
+          <span id="statusDot" class="dot"></span>
+          <span id="statusText">Disconnected</span>
+        </div>
+      </div>
+
+      <div id="fileProtocolBanner" class="banner warn">
+        Opened via <code>file://</code>. Firebase Google Sign-In requires HTTP/HTTPS. Run
+        <code>python3 -m http.server 8080</code> inside <code>web-viewer</code> and open
+        <code>http://localhost:8080</code>, or switch to <strong>Custom WS</strong>.
+      </div>
+    </div>
+
+    <!-- Signaling & Auth card -->
+    <div class="card">
+      <div class="auth-row">
+        <div class="segmented" role="tablist" aria-label="Signaling Transport">
+          <button id="modeFirebaseBtn" type="button" class="active">Firebase Cloud</button>
+          <button id="modeWsBtn" type="button">Custom WS</button>
+        </div>
+
+        <div id="authControls" class="auth-row">
+          <span id="authUserLabel" class="user-info">Checking Google session...</span>
+          <button id="googleSignInBtn" type="button" class="btn">Sign in with Google</button>
+          <button id="googleSignOutBtn" type="button" class="btn btn-secondary hidden">Sign out</button>
+        </div>
+      </div>
+
+      <div class="toolbar">
+        <div id="wsUrlField" class="field hidden" style="flex: 2 1 280px;">
+          <label for="wsUrlInput">Signaling WebSocket URL</label>
+          <input id="wsUrlInput" value="wss://ais-dev-5mjfebjycznsntkfczcj3q-227562115107.asia-east1.run.app/ws" placeholder="wss://..." />
+        </div>
+
+        <div class="field">
+          <label for="roomIdInput">Room ID</label>
+          <input id="roomIdInput" value="phone-1" placeholder="phone-1" />
+        </div>
+
+        <div class="field">
+          <label for="pinInput">Room PIN (optional)</label>
+          <input id="pinInput" type="password" value="" placeholder="Optional PIN" />
+        </div>
+
+        <div style="display:flex; gap:8px; align-self:flex-end;">
+          <button id="connectBtn" type="button" class="btn">Connect to Room</button>
+          <button id="disconnectBtn" type="button" class="btn btn-danger hidden">Disconnect</button>
+        </div>
+      </div>
+
+      <div id="errorBanner" class="banner err"></div>
+    </div>
+
+    <!-- Remote video viewport -->
+    <div id="viewportCard" class="viewport-card">
+      <video id="screen" autoplay playsinline muted></video>
+      <div id="emptyState" class="empty-state">
+        <h2>No Active Stream</h2>
+        <p id="emptyHint">
+          Start Host Mode on your Android phone, choose the same Room ID &amp; PIN, and click
+          <strong>Connect to Room</strong>.
+        </p>
+      </div>
+    </div>
+
+    <!-- Remote controls -->
+    <div class="card">
+      <div class="controls-grid">
+        <div class="controls-nav">
+          <button id="btnBack" type="button" class="btn btn-secondary" disabled>Back</button>
+          <button id="btnHome" type="button" class="btn btn-secondary" disabled>Home</button>
+          <button id="btnRecents" type="button" class="btn btn-secondary" disabled>Recents</button>
+          <button id="btnNotifications" type="button" class="btn btn-secondary" disabled>Alerts</button>
+          <button id="btnFullscreen" type="button" class="btn btn-secondary">Fullscreen</button>
+        </div>
+        <div class="controls-text">
+          <input id="textInput" type="text" placeholder="Type text to send to focused field..." disabled />
+          <button id="sendTextBtn" type="button" class="btn" disabled>Send</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.4.0/firebase-app.js";
+    import {
+      getAuth,
+      GoogleAuthProvider,
+      onAuthStateChanged,
+      signInWithPopup,
+      signOut
+    } from "https://www.gstatic.com/firebasejs/11.4.0/firebase-auth.js";
+    import {
+      addDoc,
+      collection,
+      doc,
+      getFirestore,
+      onSnapshot,
+      query,
+      serverTimestamp,
+      updateDoc,
+      where
+    } from "https://www.gstatic.com/firebasejs/11.4.0/firebase-firestore.js";
+
+    // Project config matching app/google-services.json (droidlink-p2p)
+    const firebaseConfig = {
+      apiKey: "AIzaSyCn-H_1jA9K_OqhxB4OKKHrcjolhSkz930",
+      authDomain: "droidlink-p2p.firebaseapp.com",
+      projectId: "droidlink-p2p",
+      storageBucket: "droidlink-p2p.firebasestorage.app",
+      messagingSenderId: "248203815147"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+    const googleProvider = new GoogleAuthProvider();
+
+    const rtcConfig = {
+      iceServers: [{ urls: "stun:stun.l.google.com:19302" }]
+    };
+
+    const ROOM_ID_REGEX = /^[a-zA-Z0-9_-]{1,128}$/;
+
+    // DOM elements
+    const statusDot = document.getElementById("statusDot");
+    const statusText = document.getElementById("statusText");
+    const fileProtocolBanner = document.getElementById("fileProtocolBanner");
+    const errorBanner = document.getElementById("errorBanner");
+
+    const modeFirebaseBtn = document.getElementById("modeFirebaseBtn");
+    const modeWsBtn = document.getElementById("modeWsBtn");
+    const authControls = document.getElementById("authControls");
+    const authUserLabel = document.getElementById("authUserLabel");
+    const googleSignInBtn = document.getElementById("googleSignInBtn");
+    const googleSignOutBtn = document.getElementById("googleSignOutBtn");
+
+    const wsUrlField = document.getElementById("wsUrlField");
+    const wsUrlInput = document.getElementById("wsUrlInput");
+    const roomIdInput = document.getElementById("roomIdInput");
+    const pinInput = document.getElementById("pinInput");
+    const connectBtn = document.getElementById("connectBtn");
+    const disconnectBtn = document.getElementById("disconnectBtn");
+
+    const viewportCard = document.getElementById("viewportCard");
+    const video = document.getElementById("screen");
+    const emptyState = document.getElementById("emptyState");
+
+    const btnBack = document.getElementById("btnBack");
+    const btnHome = document.getElementById("btnHome");
+    const btnRecents = document.getElementById("btnRecents");
+    const btnNotifications = document.getElementById("btnNotifications");
+    const btnFullscreen = document.getElementById("btnFullscreen");
+    const textInput = document.getElementById("textInput");
+    const sendTextBtn = document.getElementById("sendTextBtn");
+
+    if (window.location.protocol === "file:") {
+      fileProtocolBanner.classList.add("show");
+    }
+
+    // Session state
+    let mode = "firebase"; // "firebase" | "ws"
+    let currentUser = null;
+    let isSessionActive = false;
+
+    let ws = null;
+    let pc = null;
+    let dataChannel = null;
+    let unsubRoom = null;
+    let unsubCandidates = null;
+
+    let activeRoomId = "";
+    let currentHostUid = "";
+    let offerHandled = false;
+    let remoteDescriptionSet = false;
+    let seenCandidateIds = new Set();
+    let pendingRemoteCandidates = [];
+    let pendingLocalCandidates = [];
+    let dragStart = null;
+
+    function setStatus(text, tone = "idle") {
+      statusText.textContent = text;
+      statusDot.className = "dot";
+      if (tone === "connected") statusDot.classList.add("connected");
+      else if (tone === "busy") statusDot.classList.add("busy");
+      else if (tone === "error") statusDot.classList.add("error");
+    }
+
+    function showError(msg) {
+      if (!msg) {
+        errorBanner.classList.remove("show");
+        errorBanner.textContent = "";
+      } else {
+        errorBanner.textContent = msg;
+        errorBanner.classList.add("show");
+      }
+    }
+
+    function setControlsEnabled(enabled) {
+      btnBack.disabled = !enabled;
+      btnHome.disabled = !enabled;
+      btnRecents.disabled = !enabled;
+      btnNotifications.disabled = !enabled;
+      textInput.disabled = !enabled;
+      sendTextBtn.disabled = !enabled;
+    }
+
+    function setActiveSessionUi(active) {
+      isSessionActive = active;
+      modeFirebaseBtn.disabled = active;
+      modeWsBtn.disabled = active;
+      wsUrlInput.disabled = active;
+      roomIdInput.disabled = active;
+      pinInput.disabled = active;
+      connectBtn.classList.toggle("hidden", active);
+      disconnectBtn.classList.toggle("hidden", !active);
+      updateConnectAvailability();
+    }
+
+    function updateConnectAvailability() {
+      const needsAuth = mode === "firebase" && !currentUser;
+      connectBtn.disabled = isSessionActive || needsAuth;
+    }
+
+    function setMode(nextMode) {
+      if (isSessionActive) return;
+      mode = nextMode;
+      modeFirebaseBtn.classList.toggle("active", mode === "firebase");
+      modeWsBtn.classList.toggle("active", mode === "ws");
+      wsUrlField.classList.toggle("hidden", mode !== "ws");
+      authControls.classList.toggle("hidden", mode !== "firebase");
+      showError("");
+      updateConnectAvailability();
+    }
+
+    modeFirebaseBtn.addEventListener("click", () => setMode("firebase"));
+    modeWsBtn.addEventListener("click", () => setMode("ws"));
+
+    onAuthStateChanged(auth, (user) => {
+      currentUser = user;
+      if (user) {
+        authUserLabel.innerHTML = `Signed in as <strong>${escapeHtml(user.email || user.uid)}</strong>`;
+        googleSignInBtn.classList.add("hidden");
+        googleSignOutBtn.classList.remove("hidden");
+      } else {
+        authUserLabel.textContent = "Sign in with Google for Firebase Cloud rooms";
+        googleSignInBtn.classList.remove("hidden");
+        googleSignOutBtn.classList.add("hidden");
+        if (isSessionActive && mode === "firebase") {
+          disconnect();
+        }
+      }
+      updateConnectAvailability();
+    });
+
+    googleSignInBtn.addEventListener("click", async () => {
+      showError("");
+      try {
+        await signInWithPopup(auth, googleProvider);
+      } catch (err) {
+        console.error("Google Sign-In failed:", err);
+        showError(err?.message || "Google Sign-In failed.");
+      }
+    });
+
+    googleSignOutBtn.addEventListener("click", async () => {
+      disconnect();
+      await signOut(auth);
+    });
+
+    async function sha256Hex(pin) {
+      const trimmed = pin.trim();
+      if (!trimmed) return "";
+      const data = new TextEncoder().encode(trimmed);
+      const hashBuffer = await crypto.subtle.digest("SHA-256", data);
+      return Array.from(new Uint8Array(hashBuffer))
+        .map((b) => b.toString(16).padStart(2, "0"))
+        .join("");
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, (ch) => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        "\"": "&quot;",
+        "'": "&#39;"
+      }[ch]));
+    }
+
+    connectBtn.addEventListener("click", () => {
+      if (mode === "firebase") {
+        connectViaFirebase();
+      } else {
+        connectViaWebSocket();
+      }
+    });
+
+    disconnectBtn.addEventListener("click", () => disconnect());
+
+    function createPeerConnection() {
+      pc = new RTCPeerConnection(rtcConfig);
+
+      pc.ontrack = (event) => {
+        const stream = (event.streams && event.streams[0])
+          ? event.streams[0]
+          : new MediaStream([event.track]);
+        video.srcObject = stream;
+        video.classList.add("active");
+        emptyState.classList.add("hidden");
+      };
+
+      pc.ondatachannel = (event) => {
+        dataChannel = event.channel;
+        dataChannel.onopen = () => {
+          setStatus("P2P Connected", "connected");
+          setControlsEnabled(true);
+        };
+        dataChannel.onclose = () => {
+          setControlsEnabled(false);
+          if (isSessionActive) setStatus("DataChannel Closed", "error");
+        };
+      };
+
+      pc.onicecandidate = (event) => {
+        if (!event.candidate) return;
+        const cand = {
+          candidate: event.candidate.candidate,
+          sdpMid: event.candidate.sdpMid || "",
+          sdpMLineIndex: Math.min(32, Math.max(0, event.candidate.sdpMLineIndex ?? 0))
+        };
+        if (mode === "firebase") {
+          if (currentHostUid) {
+            sendFirebaseViewerCandidate(activeRoomId, currentHostUid, cand);
+          } else {
+            pendingLocalCandidates.push(cand);
+          }
+        } else if (ws && ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: "ice-candidate", candidate: cand }));
+        }
+      };
+
+      pc.onconnectionstatechange = async () => {
+        const st = pc?.connectionState;
+        if (st === "connected") {
+          setStatus("WebRTC: Connected", "connected");
+          if (mode === "firebase" && activeRoomId) {
+            try {
+              await updateDoc(doc(db, "rooms", activeRoomId), {
+                status: "connected",
+                updatedAt: serverTimestamp()
+              });
+            } catch (_) {}
+          }
+        } else if (st === "failed" || st === "disconnected") {
+          setStatus(`WebRTC: ${st}`, "error");
+          setControlsEnabled(false);
+        }
+      };
+    }
+
+    function addOrQueueRemoteCandidate(candObj) {
+      if (!candObj || !candObj.candidate) return;
+      const rtcCand = new RTCIceCandidate({
+        candidate: candObj.candidate,
+        sdpMid: candObj.sdpMid || "",
+        sdpMLineIndex: candObj.sdpMLineIndex ?? 0
+      });
+      if (pc && remoteDescriptionSet) {
+        pc.addIceCandidate(rtcCand).catch((e) => console.warn("addIceCandidate error", e));
+      } else {
+        pendingRemoteCandidates.push(rtcCand);
+      }
+    }
+
+    async function flushRemoteCandidates() {
+      if (!pc) return;
+      const list = pendingRemoteCandidates.splice(0, pendingRemoteCandidates.length);
+      for (const c of list) {
+        try {
+          await pc.addIceCandidate(c);
+        } catch (e) {
+          console.warn("flush addIceCandidate error", e);
+        }
+      }
+    }
+
+    async function handleOfferSdp(offerSdp) {
+      if (!pc) createPeerConnection();
+      await pc.setRemoteDescription(new RTCSessionDescription({ type: "offer", sdp: offerSdp }));
+      remoteDescriptionSet = true;
+      await flushRemoteCandidates();
+
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+
+      if (mode === "firebase") {
+        await updateDoc(doc(db, "rooms", activeRoomId), {
+          answerSdp: answer.sdp,
+          status: "answering",
+          updatedAt: serverTimestamp()
+        });
+      } else if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: "answer", sdp: answer.sdp }));
+      }
+    }
+
+    async function sendFirebaseViewerCandidate(roomId, hostUid, cand) {
+      if (!currentUser || !hostUid) return;
+      try {
+        await addDoc(collection(db, "rooms", roomId, "candidates"), {
+          senderUid: currentUser.uid,
+          hostUid,
+          viewerUid: currentUser.uid,
+          role: "viewer",
+          sdpMid: cand.sdpMid || "",
+          sdpMLineIndex: cand.sdpMLineIndex,
+          candidate: cand.candidate.slice(0, 4096),
+          createdAt: serverTimestamp()
+        });
+      } catch (e) {
+        console.warn("Failed to publish viewer ICE candidate:", e);
+      }
+    }
+
+    async function flushLocalCandidates(roomId, hostUid) {
+      const list = pendingLocalCandidates.splice(0, pendingLocalCandidates.length);
+      for (const c of list) {
+        await sendFirebaseViewerCandidate(roomId, hostUid, c);
+      }
+    }
+
+    async function connectViaFirebase() {
+      if (!currentUser) {
+        showError("Please sign in with Google first.");
+        return;
+      }
+
+      const roomId = roomIdInput.value.trim() || "phone-1";
+      const pin = pinInput.value.trim();
+
+      if (!ROOM_ID_REGEX.test(roomId)) {
+        showError("Room ID must be 1-128 characters using letters, numbers, '-' or '_'.");
+        return;
+      }
+
+      disconnect(true);
+      showError("");
+      activeRoomId = roomId;
+      setActiveSessionUi(true);
+      setStatus(`Joining cloud room "${roomId}"...`, "busy");
+
+      try {
+        const viewerPinHash = await sha256Hex(pin);
+        await updateDoc(doc(db, "rooms", roomId), {
+          viewerUid: currentUser.uid,
+          viewerPinHash,
+          status: "joining",
+          updatedAt: serverTimestamp()
+        });
+      } catch (err) {
+        const code = err?.code || "";
+        const msg = code === "not-found"
+          ? `Room "${roomId}" not found. Start Host Mode on your Android phone first.`
+          : code === "permission-denied"
+            ? `Invalid Room PIN, or room "${roomId}" is already occupied/closed.`
+            : (err?.message || "Failed to join cloud room.");
+        setStatus("Unable to join room", "error");
+        showError(msg);
+        disconnect(true);
+        return;
+      }
+
+      createPeerConnection();
+      setStatus(`Waiting for Android host in "${roomId}"...`, "busy");
+
+      const candQuery = query(
+        collection(db, "rooms", roomId, "candidates"),
+        where("viewerUid", "==", currentUser.uid)
+      );
+      unsubCandidates = onSnapshot(
+        candQuery,
+        (snapshot) => {
+          snapshot.forEach((docSnap) => {
+            if (seenCandidateIds.has(docSnap.id)) return;
+            const data = docSnap.data();
+            if (data.role !== "host") return;
+            seenCandidateIds.add(docSnap.id);
+            addOrQueueRemoteCandidate({
+              sdpMid: data.sdpMid,
+              sdpMLineIndex: data.sdpMLineIndex,
+              candidate: data.candidate
+            });
+          });
+        },
+        (err) => {
+          console.error("Candidate listener error:", err);
+        }
+      );
+
+      unsubRoom = onSnapshot(
+        doc(db, "rooms", roomId),
+        async (snap) => {
+          if (!snap.exists()) {
+            setStatus(`Host closed room "${roomId}"`, "error");
+            showError(`Host ended the session or closed room "${roomId}".`);
+            disconnect(true);
+            return;
+          }
+          const room = snap.data();
+          if (room.hostUid && !currentHostUid) {
+            currentHostUid = room.hostUid;
+            await flushLocalCandidates(roomId, room.hostUid);
+          }
+          if (room.offerSdp && !offerHandled) {
+            offerHandled = true;
+            setStatus("Received offer. Connecting P2P...", "busy");
+            try {
+              await handleOfferSdp(room.offerSdp);
+            } catch (e) {
+              console.error("Failed handling offer:", e);
+              setStatus("WebRTC negotiation failed", "error");
+              showError(e?.message || "Failed to negotiate WebRTC offer.");
+              disconnect(true);
+            }
+          }
+        },
+        (err) => {
+          setStatus("Cloud signaling failed", "error");
+          showError(err?.message || "Room listener error.");
+          disconnect(true);
+        }
+      );
+    }
+
+    function connectViaWebSocket() {
+      const wsUrl = wsUrlInput.value.trim();
+      const roomId = roomIdInput.value.trim() || "phone-1";
+      const pin = pinInput.value.trim();
+
+      if (!wsUrl) {
+        showError("Enter a valid ws:// or wss:// signaling URL.");
+        return;
+      }
+
+      disconnect(true);
+      showError("");
+      activeRoomId = roomId;
+      setActiveSessionUi(true);
+      setStatus("Connecting to WebSocket...", "busy");
+
+      try {
+        ws = new WebSocket(wsUrl);
+      } catch (e) {
+        setStatus("Invalid WebSocket URL", "error");
+        showError(e?.message || "Invalid WebSocket URL.");
+        disconnect(true);
+        return;
+      }
+
+      ws.onopen = () => {
+        ws.send(JSON.stringify({ type: "join", roomId, role: "viewer", pin }));
+        setStatus(`Waiting for Android host in "${roomId}"...`, "busy");
+      };
+
+      ws.onmessage = async (event) => {
+        try {
+          const msg = JSON.parse(event.data);
+          if (msg.type === "auth-error") {
+            const err = msg.message || "Invalid room PIN";
+            setStatus(err, "error");
+            showError(err);
+            disconnect(true);
+          } else if (msg.type === "offer") {
+            setStatus("Received offer. Connecting P2P...", "busy");
+            await handleOfferSdp(msg.sdp);
+          } else if (msg.type === "ice-candidate") {
+            addOrQueueRemoteCandidate(msg.candidate);
+          }
+        } catch (e) {
+          console.warn("Malformed WS message", e);
+        }
+      };
+
+      ws.onerror = () => {
+        setStatus("WebSocket connection failed", "error");
+        showError(
+          "WebSocket handshake failed. Verify the wss:// server is running, or switch to Firebase Cloud."
+        );
+      };
+
+      ws.onclose = (ev) => {
+        if (isSessionActive) {
+          if (ev.code === 4001) {
+            setStatus(ev.reason || "Invalid room PIN", "error");
+            showError(ev.reason || "Invalid room PIN");
+          } else if (statusDot.className.indexOf("error") === -1) {
+            setStatus("WebSocket closed", "idle");
+          }
+          disconnect(true);
+        }
+      };
+    }
+
+    function disconnect(preserveStatus = false) {
+      if (unsubRoom) {
+        unsubRoom();
+        unsubRoom = null;
+      }
+      if (unsubCandidates) {
+        unsubCandidates();
+        unsubCandidates = null;
+      }
+      if (ws) {
+        try { ws.close(1000, "Viewer disconnected"); } catch (_) {}
+        ws = null;
+      }
+      if (dataChannel) {
+        try { dataChannel.close(); } catch (_) {}
+        dataChannel = null;
+      }
+      if (pc) {
+        try { pc.close(); } catch (_) {}
+        pc = null;
+      }
+
+      offerHandled = false;
+      remoteDescriptionSet = false;
+      currentHostUid = "";
+      seenCandidateIds.clear();
+      pendingRemoteCandidates = [];
+      pendingLocalCandidates = [];
+
+      video.srcObject = null;
+      video.classList.remove("active");
+      emptyState.classList.remove("hidden");
+      setControlsEnabled(false);
+      setActiveSessionUi(false);
+
+      if (!preserveStatus) {
+        setStatus("Disconnected", "idle");
+        showError("");
+      }
+    }
+
+    function sendCommand(payload) {
+      if (dataChannel && dataChannel.readyState === "open") {
+        dataChannel.send(JSON.stringify(payload));
+      }
+    }
+
+    btnBack.addEventListener("click", () => sendCommand({ type: "global", action: "back" }));
+    btnHome.addEventListener("click", () => sendCommand({ type: "global", action: "home" }));
+    btnRecents.addEventListener("click", () => sendCommand({ type: "global", action: "recents" }));
+    btnNotifications.addEventListener("click", () => sendCommand({ type: "global", action: "notifications" }));
+
+    function dispatchRemoteText() {
+      const val = textInput.value;
+      if (!val) return;
+      sendCommand({ type: "text", text: val });
+      textInput.value = "";
+    }
+
+    sendTextBtn.addEventListener("click", dispatchRemoteText);
+    textInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") dispatchRemoteText();
+    });
+
+    btnFullscreen.addEventListener("click", () => {
+      if (!document.fullscreenElement) {
+        viewportCard.requestFullscreen?.();
+      } else {
+        document.exitFullscreen?.();
+      }
+    });
+
+    // Compute normalized [0,1] coords over the actual rendered video frame (accounts for object-fit: contain letterboxing)
+    function getNormalizedCoords(e) {
+      const rect = video.getBoundingClientRect();
+      let drawLeft = rect.left;
+      let drawTop = rect.top;
+      let drawWidth = rect.width;
+      let drawHeight = rect.height;
+
+      if (video.videoWidth > 0 && video.videoHeight > 0 && rect.width > 0 && rect.height > 0) {
+        const videoAspect = video.videoWidth / video.videoHeight;
+        const boxAspect = rect.width / rect.height;
+        if (boxAspect > videoAspect) {
+          drawWidth = rect.height * videoAspect;
+          drawLeft = rect.left + (rect.width - drawWidth) / 2;
+        } else {
+          drawHeight = rect.width / videoAspect;
+          drawTop = rect.top + (rect.height - drawHeight) / 2;
+        }
+      }
+
+      const x = Math.min(1, Math.max(0, (e.clientX - drawLeft) / Math.max(1, drawWidth)));
+      const y = Math.min(1, Math.max(0, (e.clientY - drawTop) / Math.max(1, drawHeight)));
+      return { x, y };
+    }
+
+    function showTapIndicator(clientX, clientY) {
+      const ring = document.createElement("div");
+      ring.className = "tap-ring";
+      ring.style.left = `${clientX}px`;
+      ring.style.top = `${clientY}px`;
+      document.body.appendChild(ring);
+      setTimeout(() => ring.remove(), 360);
+    }
+
+    video.addEventListener("pointerdown", (e) => {
+      if (!dataChannel || dataChannel.readyState !== "open") return;
+      video.setPointerCapture(e.pointerId);
+      dragStart = { ...getNormalizedCoords(e), time: Date.now() };
+    });
+
+    video.addEventListener("pointerup", (e) => {
+      if (!dragStart) return;
+      const end = getNormalizedCoords(e);
+      const dx = Math.abs(end.x - dragStart.x);
+      const dy = Math.abs(end.y - dragStart.y);
+
+      if (dx < 0.015 && dy < 0.015) {
+        showTapIndicator(e.clientX, e.clientY);
+        sendCommand({ type: "tap", x: end.x, y: end.y });
+      } else {
+        const duration = Math.min(1000, Math.max(120, Date.now() - dragStart.time));
+        sendCommand({
+          type: "swipe",
+          x1: dragStart.x,
+          y1: dragStart.y,
+          x2: end.x,
+          y2: end.y,
+          duration
+        });
+      }
+      dragStart = null;
+    });
+
+    video.addEventListener("pointercancel", () => {
+      dragStart = null;
+    });
+
+    setMode("firebase");
+  </script>
+</body>
+</html>

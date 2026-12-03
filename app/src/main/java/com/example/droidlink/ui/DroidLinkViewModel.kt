@@ -1,0 +1,123 @@
+package com.example.droidlink.ui
+
+import android.app.Application
+import android.content.ComponentName
+import android.content.Context
+import android.provider.Settings
+import android.text.TextUtils
+import androidx.lifecycle.AndroidViewModel
+import com.example.droidlink.data.DroidLinkDefaults
+import com.example.droidlink.data.DroidLinkRepository
+import com.example.droidlink.data.GlobalAction
+import com.example.droidlink.data.HostServiceState
+import com.example.droidlink.data.SignalingMode
+import com.example.droidlink.data.ViewerSessionState
+import com.example.droidlink.service.RemoteControlAccessibilityService
+import com.example.droidlink.webrtc.ViewerSessionManager
+import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import org.webrtc.EglBase
+import org.webrtc.VideoTrack
+
+class DroidLinkViewModel(
+    application: Application,
+    firestore: FirebaseFirestore
+) : AndroidViewModel(application) {
+
+    private val viewerManager = ViewerSessionManager(application.applicationContext, firestore)
+
+    private val _signalingMode = MutableStateFlow(SignalingMode.FIREBASE_CLOUD)
+    val signalingMode: StateFlow<SignalingMode> = _signalingMode.asStateFlow()
+
+    private val _wsUrl = MutableStateFlow(DroidLinkDefaults.DEFAULT_WS_URL)
+    val wsUrl: StateFlow<String> = _wsUrl.asStateFlow()
+
+    private val _roomId = MutableStateFlow(DroidLinkDefaults.DEFAULT_ROOM_ID)
+    val roomId: StateFlow<String> = _roomId.asStateFlow()
+
+    private val _pin = MutableStateFlow("")
+    val pin: StateFlow<String> = _pin.asStateFlow()
+
+    val isAccessibilityEnabled: StateFlow<Boolean> = DroidLinkRepository.isAccessibilityEnabled
+    val hostState: StateFlow<HostServiceState> = DroidLinkRepository.hostState
+    val viewerState: StateFlow<ViewerSessionState> = viewerManager.state
+    val remoteVideoTrack: StateFlow<VideoTrack?> = viewerManager.remoteVideoTrack
+
+    val viewerEglContext: EglBase.Context?
+        get() = viewerManager.eglContext
+
+    fun updateSignalingMode(mode: SignalingMode) {
+        _signalingMode.value = mode
+    }
+
+    fun updateWsUrl(value: String) {
+        _wsUrl.value = value
+    }
+
+    fun updateRoomId(value: String) {
+        _roomId.value = value
+    }
+
+    fun updatePin(value: String) {
+        _pin.value = value
+    }
+
+    fun refreshAccessibilityStatus(context: Context) {
+        val enabledByInstance = RemoteControlAccessibilityService.instance != null
+        val enabledInSettings = isAccessibilityServiceEnabledInSettings(context)
+        DroidLinkRepository.setAccessibilityEnabled(enabledByInstance || enabledInSettings)
+    }
+
+    private fun isAccessibilityServiceEnabledInSettings(context: Context): Boolean {
+        val expectedComponent = ComponentName(context, RemoteControlAccessibilityService::class.java)
+        val enabledServices = Settings.Secure.getString(
+            context.contentResolver,
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+        ) ?: return false
+
+        val splitter = TextUtils.SimpleStringSplitter(':')
+        splitter.setString(enabledServices)
+        while (splitter.hasNext()) {
+            val componentName = ComponentName.unflattenFromString(splitter.next())
+            if (componentName == expectedComponent) {
+                return true
+            }
+        }
+        return false
+    }
+
+    fun connectViewer() {
+        viewerManager.connect(_signalingMode.value, _wsUrl.value, _roomId.value, _pin.value)
+    }
+
+    fun disconnectViewer() {
+        viewerManager.disconnect()
+    }
+
+    fun sendTap(x: Float, y: Float) {
+        viewerManager.sendTap(x, y)
+    }
+
+    fun sendSwipe(x1: Float, y1: Float, x2: Float, y2: Float, durationMs: Long) {
+        viewerManager.sendSwipe(x1, y1, x2, y2, durationMs)
+    }
+
+    fun sendGlobalAction(action: GlobalAction) {
+        viewerManager.sendGlobal(action)
+    }
+
+    fun sendRemoteText(text: String) {
+        viewerManager.sendText(text)
+    }
+
+    fun updateRemoteVideoDimensions(width: Int, height: Int) {
+        viewerManager.updateVideoDimensions(width, height)
+    }
+
+    override fun onCleared() {
+        viewerManager.destroy()
+        super.onCleared()
+    }
+}
