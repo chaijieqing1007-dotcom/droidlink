@@ -442,9 +442,11 @@
     import { initializeApp } from "https://www.gstatic.com/firebasejs/11.4.0/firebase-app.js";
     import {
       getAuth,
+      getRedirectResult,
       GoogleAuthProvider,
       onAuthStateChanged,
       signInWithPopup,
+      signInWithRedirect,
       signOut
     } from "https://www.gstatic.com/firebasejs/11.4.0/firebase-auth.js";
     import {
@@ -610,13 +612,31 @@
       updateConnectAvailability();
     });
 
+    getRedirectResult(auth).catch((err) => {
+      if (err) {
+        console.error("Redirect sign-in error:", err);
+        showError(formatAuthError(err));
+      }
+    });
+
+    function formatAuthError(err) {
+      if (err?.code === "auth/unauthorized-domain") {
+        return `Domain "${window.location.hostname}" is not authorized in Firebase Auth. Add it in Firebase Console -> Authentication -> Settings -> Authorized domains.`;
+      }
+      return err?.message || "Google Sign-In failed.";
+    }
+
     googleSignInBtn.addEventListener("click", async () => {
       showError("");
       try {
         await signInWithPopup(auth, googleProvider);
       } catch (err) {
+        if (err?.code === "auth/popup-blocked") {
+          await signInWithRedirect(auth, googleProvider);
+          return;
+        }
         console.error("Google Sign-In failed:", err);
-        showError(err?.message || "Google Sign-In failed.");
+        showError(formatAuthError(err));
       }
     });
 
