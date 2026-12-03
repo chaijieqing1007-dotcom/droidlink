@@ -352,7 +352,8 @@ private fun AuthenticatedDroidLinkApp(
                         onTap = viewModel::sendTap,
                         onSwipe = viewModel::sendSwipe,
                         onGlobalAction = viewModel::sendGlobalAction,
-                        onSendText = viewModel::sendRemoteText
+                        onSendText = viewModel::sendRemoteText,
+                        onVideoDimensionsChanged = viewModel::updateRemoteVideoDimensions
                     )
                 }
             }

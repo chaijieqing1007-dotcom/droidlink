@@ -191,7 +191,7 @@ class ViewerSessionManager(
                         flushPendingLocalCandidates(joinedRoomId, room.hostUid)
                     }
 
-                    if (room.offerSdp.isNotEmpty() && !offerHandled) {
+                    if (room.status == "offering" && room.offerSdp.isNotEmpty() && !offerHandled) {
                         offerHandled = true
                         _state.update {
                             it.copy(
@@ -541,8 +541,8 @@ class ViewerSessionManager(
         )
     }
 
-    fun sendTap(x: Float, y: Float) {
-        sendCommand(RemoteCommand.Tap(x, y))
+    fun sendTap(x: Float, y: Float, durationMs: Long = 50L) {
+        sendCommand(RemoteCommand.Tap(x, y, durationMs))
     }
 
     fun sendSwipe(x1: Float, y1: Float, x2: Float, y2: Float, durationMs: Long) {

@@ -5,12 +5,15 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.media.projection.MediaProjection
 import android.os.Build
 import android.os.IBinder
+import android.util.DisplayMetrics
 import android.util.Log
+import android.view.WindowManager
 import androidx.core.app.NotificationCompat
 import com.example.droidlink.MainActivity
 import com.example.droidlink.R
@@ -19,6 +22,7 @@ import com.example.droidlink.data.DroidLinkRepository
 import com.example.droidlink.data.FirestoreSignalingRepository
 import com.example.droidlink.data.HostConnectionPhase
 import com.example.droidlink.data.SignalingMode
+import com.google.firebase.Timestamp
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -26,6 +30,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -69,8 +74,11 @@ class ScreenShareService : Service() {
         const val EXTRA_PIN = "pin"
     }
 
+    private val pcLock = Any()
+
     private var eglBase: EglBase? = null
     private var factory: PeerConnectionFactory? = null
+    private var localVideoTrack: VideoTrack? = null
     private var peerConnection: PeerConnection? = null
     private var videoCapturer: ScreenCapturerAndroid? = null
     private var surfaceHelper: SurfaceTextureHelper? = null
@@ -80,6 +88,7 @@ class ScreenShareService : Service() {
 
     private var serviceScope: CoroutineScope? = null
     private var signalingJob: Job? = null
+    private var disconnectGraceJob: Job? = null
     private var firestoreRepo: FirestoreSignalingRepository? = null
 
     private var signalingMode = SignalingMode.FIREBASE_CLOUD
@@ -98,6 +107,21 @@ class ScreenShareService : Service() {
 
     @Volatile
     private var answerAppliedForViewer = false
+
+    @Volatile
+    private var wasDataChannelOpen = false
+
+    @Volatile
+    private var lastAppliedAnswerSdp = ""
+
+    @Volatile
+    private var lastHandledJoinAt: Timestamp? = null
+
+    @Volatile
+    private var sessionGeneration = 0L
+
+    @Volatile
+    private var isStopping = false
 
     private val seenViewerCandidateIds: MutableSet<String> =
         Collections.synchronizedSet(mutableSetOf())
@@ -152,6 +176,8 @@ class ScreenShareService : Service() {
         pin = intent.getStringExtra(EXTRA_PIN)?.trim() ?: ""
 
         cleanupResources()
+        isStopping = false
+
         val initialStatus = if (signalingMode == SignalingMode.FIREBASE_CLOUD) {
             "Creating Firebase Cloud room \"$roomId\"..."
         } else {
@@ -236,6 +262,28 @@ class ScreenShareService : Service() {
         }
     }
 
+    private fun getHostCaptureSize(): Pair<Int, Int> {
+        val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        val (rawW, rawH) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val bounds = wm.currentWindowMetrics.bounds
+            bounds.width() to bounds.height()
+        } else {
+            val metrics = DisplayMetrics()
+            @Suppress("DEPRECATION")
+            wm.defaultDisplay.getRealMetrics(metrics)
+            metrics.widthPixels to metrics.heightPixels
+        }
+
+        val safeW = rawW.coerceAtLeast(360)
+        val safeH = rawH.coerceAtLeast(640)
+        val shortSide = minOf(safeW, safeH)
+        val maxShortSide = 720f
+        val scale = if (shortSide > maxShortSide) maxShortSide / shortSide else 1f
+        val capW = (((safeW * scale).toInt() / 2) * 2).coerceAtLeast(240)
+        val capH = (((safeH * scale).toInt() / 2) * 2).coerceAtLeast(240)
+        return capW to capH
+    }
+
     private fun initWebRTC(mediaProjectionData: Intent) {
         if (!webrtcInitialized) {
             PeerConnectionFactory.initialize(
@@ -277,124 +325,190 @@ class ScreenShareService : Service() {
 
         val videoSource = pcFactory.createVideoSource(capturer.isScreencast)
         capturer.initialize(helper, applicationContext, videoSource.capturerObserver)
-        capturer.startCapture(720, 1280, 30)
+        val (capW, capH) = getHostCaptureSize()
+        capturer.startCapture(capW, capH, 30)
 
         DroidLinkRepository.updateHostState {
             it.copy(isCapturingScreen = true)
         }
 
-        val videoTrack = pcFactory.createVideoTrack("screen-track", videoSource)
-        setupPeerConnection(pcFactory, videoTrack)
+        localVideoTrack = pcFactory.createVideoTrack("screen-track", videoSource)
+        resetPeerConnection()
     }
 
-    private fun setupPeerConnection(pcFactory: PeerConnectionFactory, videoTrack: VideoTrack) {
-        val iceServers = listOf(
-            PeerConnection.IceServer.builder(DroidLinkDefaults.STUN_SERVER).createIceServer()
-        )
-        val rtcConfig = PeerConnection.RTCConfiguration(iceServers)
+    private fun resetPeerConnection() {
+        synchronized(pcLock) {
+            val myGeneration = ++sessionGeneration
+            disconnectGraceJob?.cancel()
+            disconnectGraceJob = null
+            wasDataChannelOpen = false
 
-        peerConnection = pcFactory.createPeerConnection(
-            rtcConfig,
-            object : PeerConnection.Observer {
-                override fun onIceCandidate(candidate: IceCandidate) {
-                    if (signalingMode == SignalingMode.FIREBASE_CLOUD) {
-                        val viewerUid = activeViewerUid
-                        if (viewerUid.isNotEmpty()) {
-                            serviceScope?.launch {
-                                firestoreRepo?.sendHostCandidate(roomId, viewerUid, candidate)
-                            }
-                        } else {
-                            pendingLocalCandidates.add(candidate)
-                        }
-                    } else {
-                        val msg = JSONObject().apply {
-                            put("type", "ice-candidate")
-                            put(
-                                "candidate",
-                                JSONObject().apply {
-                                    put("candidate", candidate.sdp)
-                                    put("sdpMid", candidate.sdpMid)
-                                    put("sdpMLineIndex", candidate.sdpMLineIndex)
-                                }
-                            )
-                        }
-                        ws?.send(msg.toString())
-                    }
-                }
+            dataChannel?.close()
+            dataChannel?.dispose()
+            dataChannel = null
 
-                override fun onIceConnectionChange(state: PeerConnection.IceConnectionState?) {
-                    when (state) {
-                        PeerConnection.IceConnectionState.CONNECTED,
-                        PeerConnection.IceConnectionState.COMPLETED -> {
-                            DroidLinkRepository.updateHostState {
-                                it.copy(
-                                    phase = HostConnectionPhase.CONNECTED,
-                                    peerConnected = true,
-                                    statusDetail = "P2P Connected ($roomId)"
-                                )
-                            }
-                            if (signalingMode == SignalingMode.FIREBASE_CLOUD && cloudRoomCreated) {
+            peerConnection?.close()
+            peerConnection?.dispose()
+            peerConnection = null
+
+            val pcFactory = factory ?: return
+            val track = localVideoTrack ?: return
+
+            val iceServers = listOf(
+                PeerConnection.IceServer.builder(DroidLinkDefaults.STUN_SERVER).createIceServer()
+            )
+            val rtcConfig = PeerConnection.RTCConfiguration(iceServers)
+
+            val pc = pcFactory.createPeerConnection(
+                rtcConfig,
+                object : PeerConnection.Observer {
+                    override fun onIceCandidate(candidate: IceCandidate) {
+                        if (signalingMode == SignalingMode.FIREBASE_CLOUD) {
+                            val viewerUid = activeViewerUid
+                            if (viewerUid.isNotEmpty()) {
                                 serviceScope?.launch {
-                                    firestoreRepo?.updateHostStatus(roomId, "connected")
+                                    firestoreRepo?.sendHostCandidate(roomId, viewerUid, candidate)
                                 }
+                            } else {
+                                pendingLocalCandidates.add(candidate)
                             }
-                        }
-
-                        PeerConnection.IceConnectionState.DISCONNECTED,
-                        PeerConnection.IceConnectionState.FAILED,
-                        PeerConnection.IceConnectionState.CLOSED -> {
-                            DroidLinkRepository.updateHostState {
-                                it.copy(
-                                    phase = HostConnectionPhase.WAITING_FOR_VIEWER,
-                                    peerConnected = false,
-                                    statusDetail = "Peer disconnected. Waiting in room $roomId...",
-                                    dataChannelOpen = false
+                        } else {
+                            val msg = JSONObject().apply {
+                                put("type", "ice-candidate")
+                                put(
+                                    "candidate",
+                                    JSONObject().apply {
+                                        put("candidate", candidate.sdp)
+                                        put("sdpMid", candidate.sdpMid)
+                                        put("sdpMLineIndex", candidate.sdpMLineIndex)
+                                    }
                                 )
                             }
+                            ws?.send(msg.toString())
                         }
+                    }
 
-                        else -> Unit
+                    override fun onIceConnectionChange(state: PeerConnection.IceConnectionState?) {
+                        when (state) {
+                            PeerConnection.IceConnectionState.CONNECTED,
+                            PeerConnection.IceConnectionState.COMPLETED -> {
+                                disconnectGraceJob?.cancel()
+                                disconnectGraceJob = null
+                                DroidLinkRepository.updateHostState {
+                                    it.copy(
+                                        phase = HostConnectionPhase.CONNECTED,
+                                        peerConnected = true,
+                                        statusDetail = "P2P Connected ($roomId)"
+                                    )
+                                }
+                                if (signalingMode == SignalingMode.FIREBASE_CLOUD && cloudRoomCreated) {
+                                    serviceScope?.launch {
+                                        firestoreRepo?.updateHostStatus(roomId, "connected")
+                                    }
+                                }
+                            }
+
+                            PeerConnection.IceConnectionState.DISCONNECTED -> {
+                                if (disconnectGraceJob == null && !isStopping && myGeneration == sessionGeneration) {
+                                    disconnectGraceJob = serviceScope?.launch {
+                                        delay(1800L)
+                                        handleViewerDisconnected(myGeneration)
+                                    }
+                                }
+                            }
+
+                            PeerConnection.IceConnectionState.FAILED,
+                            PeerConnection.IceConnectionState.CLOSED -> {
+                                if (!isStopping && myGeneration == sessionGeneration) {
+                                    serviceScope?.launch {
+                                        handleViewerDisconnected(myGeneration)
+                                    }
+                                }
+                            }
+
+                            else -> Unit
+                        }
+                    }
+
+                    override fun onSignalingChange(s: PeerConnection.SignalingState?) {}
+                    override fun onIceConnectionReceivingChange(b: Boolean) {}
+                    override fun onIceGatheringChange(s: PeerConnection.IceGatheringState?) {}
+                    override fun onIceCandidatesRemoved(c: Array<out IceCandidate>?) {}
+                    override fun onAddStream(s: MediaStream?) {}
+                    override fun onRemoveStream(s: MediaStream?) {}
+                    override fun onDataChannel(dc: DataChannel?) {}
+                    override fun onRenegotiationNeeded() {}
+                }
+            )
+
+            peerConnection = pc
+            pc?.addTrack(track, listOf("screen-stream"))
+            val dc = pc?.createDataChannel("control", DataChannel.Init())
+            dataChannel = dc
+            dc?.registerObserver(object : DataChannel.Observer {
+                override fun onBufferedAmountChange(prev: Long) {}
+
+                override fun onStateChange() {
+                    val state = dc.state()
+                    val isOpen = state == DataChannel.State.OPEN
+                    if (isOpen) {
+                        wasDataChannelOpen = true
+                    }
+                    DroidLinkRepository.updateHostState {
+                        it.copy(
+                            dataChannelOpen = isOpen,
+                            phase = if (isOpen) HostConnectionPhase.CONNECTED else it.phase,
+                            statusDetail = if (isOpen) {
+                                "Control channel active ($roomId)"
+                            } else {
+                                it.statusDetail
+                            }
+                        )
+                    }
+                    if (!isOpen && wasDataChannelOpen &&
+                        (state == DataChannel.State.CLOSED || state == DataChannel.State.CLOSING) &&
+                        !isStopping && myGeneration == sessionGeneration
+                    ) {
+                        serviceScope?.launch {
+                            handleViewerDisconnected(myGeneration)
+                        }
                     }
                 }
 
-                override fun onSignalingChange(s: PeerConnection.SignalingState?) {}
-                override fun onIceConnectionReceivingChange(b: Boolean) {}
-                override fun onIceGatheringChange(s: PeerConnection.IceGatheringState?) {}
-                override fun onIceCandidatesRemoved(c: Array<out IceCandidate>?) {}
-                override fun onAddStream(s: MediaStream?) {}
-                override fun onRemoveStream(s: MediaStream?) {}
-                override fun onDataChannel(dc: DataChannel?) {}
-                override fun onRenegotiationNeeded() {}
-            }
-        )
-
-        peerConnection?.addTrack(videoTrack, listOf("screen-stream"))
-        dataChannel = peerConnection?.createDataChannel("control", DataChannel.Init())
-        dataChannel?.registerObserver(object : DataChannel.Observer {
-            override fun onBufferedAmountChange(prev: Long) {}
-
-            override fun onStateChange() {
-                val isOpen = dataChannel?.state() == DataChannel.State.OPEN
-                DroidLinkRepository.updateHostState {
-                    it.copy(
-                        dataChannelOpen = isOpen,
-                        phase = if (isOpen) HostConnectionPhase.CONNECTED else it.phase,
-                        statusDetail = if (isOpen) {
-                            "Control channel active ($roomId)"
-                        } else {
-                            it.statusDetail
-                        }
-                    )
+                override fun onMessage(buffer: DataChannel.Buffer) {
+                    val bytes = ByteArray(buffer.data.remaining())
+                    buffer.data.get(bytes)
+                    val commandJson = String(bytes, Charsets.UTF_8)
+                    RemoteControlAccessibilityService.instance?.handleCommand(commandJson)
                 }
-            }
+            })
+        }
+    }
 
-            override fun onMessage(buffer: DataChannel.Buffer) {
-                val bytes = ByteArray(buffer.data.remaining())
-                buffer.data.get(bytes)
-                val commandJson = String(bytes, Charsets.UTF_8)
-                RemoteControlAccessibilityService.instance?.handleCommand(commandJson)
-            }
-        })
+    private suspend fun handleViewerDisconnected(expectedGeneration: Long) {
+        if (isStopping || expectedGeneration != sessionGeneration) return
+        if (activeViewerUid.isEmpty() && !offerSentForViewer) return
+
+        activeViewerUid = ""
+        offerSentForViewer = false
+        answerAppliedForViewer = false
+        seenViewerCandidateIds.clear()
+        pendingLocalCandidates.clear()
+
+        resetPeerConnection()
+
+        DroidLinkRepository.updateHostState {
+            it.copy(
+                phase = HostConnectionPhase.WAITING_FOR_VIEWER,
+                peerConnected = false,
+                dataChannelOpen = false,
+                statusDetail = "Viewer disconnected. Waiting in room \"$roomId\"..."
+            )
+        }
+
+        if (signalingMode == SignalingMode.FIREBASE_CLOUD && cloudRoomCreated) {
+            firestoreRepo?.resetRoomForNextViewer(roomId, pin)
+        }
     }
 
     private fun connectSignaling() {
@@ -469,20 +583,33 @@ class ScreenShareService : Service() {
                 }
             }
 
-            // Observe room state transitions (viewer join & SDP answer)
+            // Observe room state transitions (viewer join, reconnect, & SDP answer)
             try {
                 repo.observeRoomForHost(sanitizedRoomId).collect { room ->
                     if (room == null) return@collect
 
-                    if (room.viewerUid.isNotEmpty() && room.viewerUid != activeViewerUid) {
-                        activeViewerUid = room.viewerUid
-                        offerSentForViewer = false
-                        answerAppliedForViewer = false
-                        flushPendingLocalCandidates(sanitizedRoomId, room.viewerUid)
-                    }
+                    val isFreshJoinEvent = room.viewerUid.isNotEmpty() && room.status == "joining" &&
+                        (room.viewerUid != activeViewerUid ||
+                            room.updatedAt != lastHandledJoinAt ||
+                            !offerSentForViewer)
 
-                    if (room.viewerUid.isNotEmpty() && !offerSentForViewer) {
+                    if (isFreshJoinEvent) {
+                        lastHandledJoinAt = room.updatedAt
+                        val wasRejoin = offerSentForViewer || answerAppliedForViewer
+                        activeViewerUid = room.viewerUid
                         offerSentForViewer = true
+                        answerAppliedForViewer = false
+                        if (room.answerSdp.isNotEmpty()) {
+                            lastAppliedAnswerSdp = room.answerSdp
+                        }
+                        seenViewerCandidateIds.clear()
+                        pendingLocalCandidates.clear()
+
+                        if (wasRejoin) {
+                            resetPeerConnection()
+                        }
+                        repo.clearHostCandidates(sanitizedRoomId)
+
                         DroidLinkRepository.updateHostState {
                             it.copy(
                                 phase = HostConnectionPhase.NEGOTIATING,
@@ -492,8 +619,13 @@ class ScreenShareService : Service() {
                         createAndSendOffer()
                     }
 
-                    if (room.answerSdp.isNotEmpty() && !answerAppliedForViewer) {
+                    if (room.status == "answering" &&
+                        room.answerSdp.isNotEmpty() &&
+                        !answerAppliedForViewer &&
+                        room.answerSdp != lastAppliedAnswerSdp
+                    ) {
                         answerAppliedForViewer = true
+                        lastAppliedAnswerSdp = room.answerSdp
                         val sdp = SessionDescription(
                             SessionDescription.Type.ANSWER,
                             room.answerSdp
@@ -520,23 +652,11 @@ class ScreenShareService : Service() {
         }
     }
 
-    private fun flushPendingLocalCandidates(roomId: String, viewerUid: String) {
-        val queued = synchronized(pendingLocalCandidates) {
-            val copy = pendingLocalCandidates.toList()
-            pendingLocalCandidates.clear()
-            copy
-        }
-        if (queued.isEmpty()) return
-        serviceScope?.launch {
-            for (candidate in queued) {
-                firestoreRepo?.sendHostCandidate(roomId, viewerUid, candidate)
-            }
-        }
-    }
-
     private fun connectWebSocketSignaling() {
         val client = OkHttpClient()
         okHttpClient = client
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        serviceScope = scope
 
         val request = try {
             Request.Builder().url(wsUrl).build()
@@ -593,6 +713,7 @@ class ScreenShareService : Service() {
                             }
 
                             "peer-joined" -> {
+                                resetPeerConnection()
                                 DroidLinkRepository.updateHostState {
                                     it.copy(
                                         phase = HostConnectionPhase.NEGOTIATING,
@@ -688,6 +809,7 @@ class ScreenShareService : Service() {
     }
 
     private fun cleanupResources() {
+        isStopping = true
         val shouldCloseCloudRoom = cloudRoomCreated && signalingMode == SignalingMode.FIREBASE_CLOUD
         val repoToClose = firestoreRepo
         val roomToClose = roomId
@@ -696,9 +818,14 @@ class ScreenShareService : Service() {
         activeViewerUid = ""
         offerSentForViewer = false
         answerAppliedForViewer = false
+        wasDataChannelOpen = false
+        lastAppliedAnswerSdp = ""
+        lastHandledJoinAt = null
         seenViewerCandidateIds.clear()
         pendingLocalCandidates.clear()
 
+        disconnectGraceJob?.cancel()
+        disconnectGraceJob = null
         signalingJob?.cancel()
         signalingJob = null
         serviceScope?.cancel()
@@ -721,13 +848,18 @@ class ScreenShareService : Service() {
         surfaceHelper?.dispose()
         surfaceHelper = null
 
-        dataChannel?.close()
-        dataChannel?.dispose()
-        dataChannel = null
+        localVideoTrack?.dispose()
+        localVideoTrack = null
 
-        peerConnection?.close()
-        peerConnection?.dispose()
-        peerConnection = null
+        synchronized(pcLock) {
+            dataChannel?.close()
+            dataChannel?.dispose()
+            dataChannel = null
+
+            peerConnection?.close()
+            peerConnection?.dispose()
+            peerConnection = null
+        }
 
         ws?.close(1000, "Service stopped")
         ws = null

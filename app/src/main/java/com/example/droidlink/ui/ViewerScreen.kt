@@ -107,10 +107,11 @@ fun ViewerScreen(
     onPinChange: (String) -> Unit,
     onConnect: () -> Unit,
     onDisconnect: () -> Unit,
-    onTap: (Float, Float) -> Unit,
+    onTap: (Float, Float, Long) -> Unit,
     onSwipe: (Float, Float, Float, Float, Long) -> Unit,
     onGlobalAction: (GlobalAction) -> Unit,
     onSendText: (String) -> Unit,
+    onVideoDimensionsChanged: (Int, Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val isActiveSession = viewerState.phase != ViewerConnectionPhase.DISCONNECTED &&
@@ -350,14 +351,19 @@ fun ViewerScreen(
                     RemoteVideoSurface(
                         videoTrack = remoteVideoTrack,
                         eglContext = eglContext,
+                        onDimensionsChanged = onVideoDimensionsChanged,
                         modifier = Modifier.fillMaxSize()
                     )
 
-                    // Transparent touch capture overlay matching web-client tap & swipe math
+                    // Transparent touch capture overlay with letterbox-aware normalized coordinates
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .pointerInput(viewerState.dataChannelOpen) {
+                            .pointerInput(
+                                viewerState.dataChannelOpen,
+                                viewerState.remoteVideoWidth,
+                                viewerState.remoteVideoHeight
+                            ) {
                                 awaitEachGesture {
                                     val down = awaitFirstDown(requireUnconsumed = false)
                                     val startTime = SystemClock.uptimeMillis()
@@ -373,21 +379,46 @@ fun ViewerScreen(
                                         if (!change.pressed) break
                                     }
 
-                                    val w = size.width.toFloat().coerceAtLeast(1f)
-                                    val h = size.height.toFloat().coerceAtLeast(1f)
-                                    val x1 = (startPos.x / w).coerceIn(0f, 1f)
-                                    val y1 = (startPos.y / h).coerceIn(0f, 1f)
-                                    val x2 = (lastPos.x / w).coerceIn(0f, 1f)
-                                    val y2 = (lastPos.y / h).coerceIn(0f, 1f)
+                                    val boxW = size.width.toFloat().coerceAtLeast(1f)
+                                    val boxH = size.height.toFloat().coerceAtLeast(1f)
+                                    val vidW = viewerState.remoteVideoWidth.toFloat()
+                                    val vidH = viewerState.remoteVideoHeight.toFloat()
 
+                                    var drawLeft = 0f
+                                    var drawTop = 0f
+                                    var drawW = boxW
+                                    var drawH = boxH
+
+                                    if (vidW > 0f && vidH > 0f) {
+                                        val videoAspect = vidW / vidH
+                                        val boxAspect = boxW / boxH
+                                        if (boxAspect > videoAspect) {
+                                            drawW = boxH * videoAspect
+                                            drawLeft = (boxW - drawW) / 2f
+                                        } else {
+                                            drawH = boxW / videoAspect
+                                            drawTop = (boxH - drawH) / 2f
+                                        }
+                                    }
+
+                                    val x1 = ((startPos.x - drawLeft) / drawW.coerceAtLeast(1f)).coerceIn(0f, 1f)
+                                    val y1 = ((startPos.y - drawTop) / drawH.coerceAtLeast(1f)).coerceIn(0f, 1f)
+                                    val x2 = ((lastPos.x - drawLeft) / drawW.coerceAtLeast(1f)).coerceIn(0f, 1f)
+                                    val y2 = ((lastPos.y - drawTop) / drawH.coerceAtLeast(1f)).coerceIn(0f, 1f)
+
+                                    val pressDuration = (SystemClock.uptimeMillis() - startTime)
                                     val dx = abs(x2 - x1)
                                     val dy = abs(y2 - y1)
                                     if (dx < 0.015f && dy < 0.015f) {
                                         tapIndicator = lastPos
-                                        onTap(x2, y2)
+                                        val tapDur = if (pressDuration >= 350L) {
+                                            pressDuration.coerceIn(350L, 1500L)
+                                        } else {
+                                            50L
+                                        }
+                                        onTap(x2, y2, tapDur)
                                     } else {
-                                        val duration = (SystemClock.uptimeMillis() - startTime)
-                                            .coerceIn(120L, 1000L)
+                                        val duration = pressDuration.coerceIn(120L, 1000L)
                                         onSwipe(x1, y1, x2, y2, duration)
                                     }
                                 }
@@ -578,6 +609,7 @@ private fun RemoteNavButton(
 private fun RemoteVideoSurface(
     videoTrack: VideoTrack,
     eglContext: EglBase.Context,
+    onDimensionsChanged: (Int, Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var rendererRef by remember { mutableStateOf<SurfaceViewRenderer?>(null) }
@@ -614,7 +646,21 @@ private fun RemoteVideoSurface(
         modifier = modifier,
         factory = { context ->
             SurfaceViewRenderer(context).apply {
-                init(eglContext, null)
+                init(
+                    eglContext,
+                    object : RendererCommon.RendererEvents {
+                        override fun onFirstFrameRendered() {}
+                        override fun onFrameResolutionChanged(
+                            videoWidth: Int,
+                            videoHeight: Int,
+                            rotation: Int
+                        ) {
+                            val rotatedW = if (rotation == 90 || rotation == 270) videoHeight else videoWidth
+                            val rotatedH = if (rotation == 90 || rotation == 270) videoWidth else videoHeight
+                            post { onDimensionsChanged(rotatedW, rotatedH) }
+                        }
+                    }
+                )
                 setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FIT)
                 setEnableHardwareScaler(true)
                 rendererRef = this

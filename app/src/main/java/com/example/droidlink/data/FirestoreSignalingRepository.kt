@@ -247,6 +247,38 @@ class FirestoreSignalingRepository(
             }
     }
 
+    suspend fun resetRoomForNextViewer(roomId: String, pin: String): Result<Unit> {
+        val path = "rooms/$roomId"
+        return try {
+            val uid = requireUid()
+            deleteHostCandidatesBestEffort(roomId, uid)
+            firestore.collection("rooms").document(roomId)
+                .update(
+                    mapOf(
+                        "viewerUid" to "",
+                        "viewerPinHash" to "",
+                        "pinHash" to hashRoomPin(pin),
+                        "offerSdp" to "",
+                        "answerSdp" to "",
+                        "status" to "waiting",
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun clearHostCandidates(roomId: String) {
+        val uid = Firebase.auth.currentUser?.uid ?: return
+        deleteHostCandidatesBestEffort(roomId, uid)
+    }
+
     suspend fun closeHostRoom(roomId: String) {
         val path = "rooms/$roomId"
         try {

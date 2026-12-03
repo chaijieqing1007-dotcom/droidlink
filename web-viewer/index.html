@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>DroidLink Web Viewer</title>
   <style>
     :root {
@@ -24,33 +24,38 @@
       box-sizing: border-box;
     }
 
+    html, body {
+      overscroll-behavior: contain;
+    }
+
     body {
       margin: 0;
-      min-height: 100vh;
+      min-height: 100dvh;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       background: radial-gradient(circle at top, #172554 0%, var(--bg) 52%);
       color: var(--text);
       display: flex;
       flex-direction: column;
       align-items: center;
-      padding: 16px;
-      gap: 14px;
+      padding: 10px 12px;
     }
 
     .shell {
       width: 100%;
       max-width: 1040px;
+      height: calc(100dvh - 20px);
       display: flex;
       flex-direction: column;
-      gap: 14px;
+      gap: 10px;
     }
 
     .card {
-      background: rgba(17, 24, 39, 0.88);
+      background: rgba(17, 24, 39, 0.9);
       backdrop-filter: blur(12px);
       border: 1px solid var(--border);
       border-radius: var(--radius);
-      padding: 14px 16px;
+      padding: 10px 14px;
+      flex-shrink: 0;
     }
 
     .header-row {
@@ -58,7 +63,7 @@
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
+      gap: 8px;
     }
 
     .brand {
@@ -68,47 +73,54 @@
     }
 
     .brand-badge {
-      width: 34px;
-      height: 34px;
-      border-radius: 10px;
+      width: 32px;
+      height: 32px;
+      border-radius: 9px;
       background: rgba(56, 189, 248, 0.16);
       border: 1px solid rgba(56, 189, 248, 0.4);
       display: grid;
       place-items: center;
       color: var(--primary);
       font-weight: 700;
-      font-size: 0.95rem;
+      font-size: 0.9rem;
     }
 
     .brand h1 {
       margin: 0;
-      font-size: 1.08rem;
+      font-size: 1rem;
       font-weight: 700;
       letter-spacing: -0.01em;
     }
 
     .brand p {
-      margin: 2px 0 0;
-      font-size: 0.78rem;
+      margin: 1px 0 0;
+      font-size: 0.74rem;
       color: var(--muted);
+    }
+
+    .header-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
     }
 
     .status-pill {
       display: inline-flex;
       align-items: center;
-      gap: 8px;
-      padding: 6px 12px;
+      gap: 7px;
+      padding: 5px 11px;
       border-radius: 999px;
       background: var(--surface-elevated);
       border: 1px solid var(--border);
-      font-size: 0.82rem;
+      font-size: 0.78rem;
       color: var(--text);
       max-width: 100%;
     }
 
     .dot {
-      width: 9px;
-      height: 9px;
+      width: 8px;
+      height: 8px;
       border-radius: 50%;
       background: var(--muted);
       flex-shrink: 0;
@@ -122,11 +134,11 @@
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 10px;
+      gap: 8px;
     }
 
     .user-info {
-      font-size: 0.86rem;
+      font-size: 0.82rem;
       color: var(--muted);
     }
 
@@ -137,7 +149,7 @@
     .segmented {
       display: inline-flex;
       background: var(--bg);
-      padding: 4px;
+      padding: 3px;
       border-radius: 10px;
       border: 1px solid var(--border);
       gap: 4px;
@@ -147,9 +159,9 @@
       background: transparent;
       color: var(--muted);
       border: none;
-      padding: 7px 14px;
+      padding: 6px 12px;
       border-radius: 7px;
-      font-size: 0.84rem;
+      font-size: 0.82rem;
       font-weight: 600;
       cursor: pointer;
     }
@@ -162,32 +174,32 @@
     .toolbar {
       display: flex;
       flex-wrap: wrap;
-      gap: 10px;
-      align-items: center;
-      margin-top: 12px;
+      gap: 8px;
+      align-items: flex-end;
+      margin-top: 10px;
     }
 
     .field {
       display: flex;
       flex-direction: column;
       gap: 4px;
-      flex: 1 1 180px;
+      flex: 1 1 140px;
     }
 
     .field label {
-      font-size: 0.74rem;
+      font-size: 0.72rem;
       color: var(--muted);
       font-weight: 600;
     }
 
     input {
       width: 100%;
-      padding: 10px 12px;
-      border-radius: 10px;
+      padding: 9px 11px;
+      border-radius: 9px;
       border: 1px solid var(--border);
       background: var(--bg);
       color: var(--text);
-      font-size: 0.9rem;
+      font-size: 0.88rem;
       outline: none;
     }
 
@@ -196,10 +208,10 @@
     }
 
     button.btn {
-      padding: 10px 16px;
-      border-radius: 10px;
+      padding: 9px 13px;
+      border-radius: 9px;
       border: 1px solid transparent;
-      font-size: 0.88rem;
+      font-size: 0.84rem;
       font-weight: 600;
       cursor: pointer;
       color: #fff;
@@ -207,12 +219,13 @@
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 6px;
+      gap: 5px;
+      min-height: 38px;
       transition: opacity 0.15s ease, transform 0.08s ease;
     }
 
     button.btn:active:not(:disabled) {
-      transform: scale(0.98);
+      transform: scale(0.97);
     }
 
     button.btn:disabled {
@@ -232,11 +245,17 @@
       color: #fecaca;
     }
 
+    button.btn-sm {
+      padding: 6px 10px;
+      min-height: 32px;
+      font-size: 0.78rem;
+    }
+
     .banner {
-      margin-top: 10px;
-      padding: 10px 12px;
-      border-radius: 10px;
-      font-size: 0.84rem;
+      margin-top: 8px;
+      padding: 8px 11px;
+      border-radius: 9px;
+      font-size: 0.8rem;
       line-height: 1.4;
       display: none;
     }
@@ -255,24 +274,39 @@
       color: #fecaca;
     }
 
+    /* Flex viewport guarantees portrait/landscape streams NEVER get clipped or cropped */
     .viewport-card {
       position: relative;
       background: #020617;
       border: 1px solid var(--border);
       border-radius: var(--radius);
-      min-height: 440px;
-      height: 62vh;
-      display: grid;
-      place-items: center;
+      flex: 1 1 auto;
+      min-height: 220px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
       overflow: hidden;
+      padding: 4px;
+    }
+
+    .viewport-card:fullscreen {
+      padding: 0;
+      border-radius: 0;
+      border: none;
     }
 
     #screen {
       width: 100%;
       height: 100%;
+      min-width: 0;
+      min-height: 0;
+      max-width: 100%;
+      max-height: 100%;
       object-fit: contain;
       touch-action: none;
       user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
       cursor: crosshair;
       display: none;
     }
@@ -281,22 +315,35 @@
       display: block;
     }
 
+    .res-badge {
+      position: absolute;
+      top: 8px;
+      right: 10px;
+      padding: 3px 8px;
+      border-radius: 6px;
+      background: rgba(15, 23, 42, 0.72);
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      color: var(--muted);
+      font-size: 0.7rem;
+      pointer-events: none;
+    }
+
     .empty-state {
       text-align: center;
-      padding: 24px;
+      padding: 20px;
       max-width: 420px;
       color: var(--muted);
     }
 
     .empty-state h2 {
-      margin: 0 0 8px;
-      font-size: 1.05rem;
+      margin: 0 0 6px;
+      font-size: 1rem;
       color: var(--text);
     }
 
     .empty-state p {
       margin: 0;
-      font-size: 0.85rem;
+      font-size: 0.82rem;
       line-height: 1.45;
     }
 
@@ -327,19 +374,40 @@
     }
 
     .controls-nav {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 6px;
+      flex: 1 1 300px;
     }
 
     .controls-text {
       display: flex;
-      flex: 1 1 260px;
-      gap: 8px;
+      flex: 1 1 240px;
+      gap: 6px;
     }
 
     .hidden {
       display: none !important;
+    }
+
+    @media (max-width: 640px) {
+      body {
+        padding: 6px 8px;
+      }
+      .shell {
+        height: calc(100dvh - 12px);
+        gap: 6px;
+      }
+      .card {
+        padding: 8px 10px;
+      }
+      .brand p {
+        display: none;
+      }
+      button.btn {
+        padding: 8px 10px;
+        font-size: 0.78rem;
+      }
     }
   </style>
 </head>
@@ -351,13 +419,17 @@
         <div class="brand">
           <div class="brand-badge">DL</div>
           <div>
-            <h1>DroidLink Web Viewer</h1>
-            <p>Control your Android Host screen from any browser over WebRTC</p>
+            <h1>DroidLink Viewer</h1>
+            <p>WebRTC Remote Control &amp; Screen Sync</p>
           </div>
         </div>
-        <div class="status-pill">
-          <span id="statusDot" class="dot"></span>
-          <span id="statusText">Disconnected</span>
+        <div class="header-actions">
+          <div class="status-pill">
+            <span id="statusDot" class="dot"></span>
+            <span id="statusText">Disconnected</span>
+          </div>
+          <button id="toggleSettingsBtn" type="button" class="btn btn-secondary btn-sm">Settings</button>
+          <button id="quickDisconnectBtn" type="button" class="btn btn-danger btn-sm hidden">Disconnect</button>
         </div>
       </div>
 
@@ -368,8 +440,8 @@
       </div>
     </div>
 
-    <!-- Signaling & Auth card -->
-    <div class="card">
+    <!-- Collapsible Signaling & Auth card -->
+    <div id="settingsCard" class="card">
       <div class="auth-row">
         <div class="segmented" role="tablist" aria-label="Signaling Transport">
           <button id="modeFirebaseBtn" type="button" class="active">Firebase Cloud</button>
@@ -378,13 +450,13 @@
 
         <div id="authControls" class="auth-row">
           <span id="authUserLabel" class="user-info">Checking Google session...</span>
-          <button id="googleSignInBtn" type="button" class="btn">Sign in with Google</button>
-          <button id="googleSignOutBtn" type="button" class="btn btn-secondary hidden">Sign out</button>
+          <button id="googleSignInBtn" type="button" class="btn btn-sm">Sign in with Google</button>
+          <button id="googleSignOutBtn" type="button" class="btn btn-secondary btn-sm hidden">Sign out</button>
         </div>
       </div>
 
       <div class="toolbar">
-        <div id="wsUrlField" class="field hidden" style="flex: 2 1 280px;">
+        <div id="wsUrlField" class="field hidden" style="flex: 2 1 260px;">
           <label for="wsUrlInput">Signaling WebSocket URL</label>
           <input id="wsUrlInput" value="wss://ais-dev-5mjfebjycznsntkfczcj3q-227562115107.asia-east1.run.app/ws" placeholder="wss://..." />
         </div>
@@ -399,8 +471,8 @@
           <input id="pinInput" type="password" value="" placeholder="Optional PIN" />
         </div>
 
-        <div style="display:flex; gap:8px; align-self:flex-end;">
-          <button id="connectBtn" type="button" class="btn">Connect to Room</button>
+        <div style="display:flex; gap:8px;">
+          <button id="connectBtn" type="button" class="btn">Connect</button>
           <button id="disconnectBtn" type="button" class="btn btn-danger hidden">Disconnect</button>
         </div>
       </div>
@@ -411,16 +483,17 @@
     <!-- Remote video viewport -->
     <div id="viewportCard" class="viewport-card">
       <video id="screen" autoplay playsinline muted></video>
+      <span id="resBadge" class="res-badge hidden"></span>
       <div id="emptyState" class="empty-state">
         <h2>No Active Stream</h2>
         <p id="emptyHint">
-          Start Host Mode on your Android phone, choose the same Room ID &amp; PIN, and click
-          <strong>Connect to Room</strong>.
+          Start Host Mode on your Android phone, enter the same Room ID &amp; PIN, and tap
+          <strong>Connect</strong>.
         </p>
       </div>
     </div>
 
-    <!-- Remote controls -->
+    <!-- Compact synced remote controls (mobile + desktop friendly) -->
     <div class="card">
       <div class="controls-grid">
         <div class="controls-nav">
@@ -428,10 +501,10 @@
           <button id="btnHome" type="button" class="btn btn-secondary" disabled>Home</button>
           <button id="btnRecents" type="button" class="btn btn-secondary" disabled>Recents</button>
           <button id="btnNotifications" type="button" class="btn btn-secondary" disabled>Alerts</button>
-          <button id="btnFullscreen" type="button" class="btn btn-secondary">Fullscreen</button>
+          <button id="btnFullscreen" type="button" class="btn btn-secondary">Full</button>
         </div>
         <div class="controls-text">
-          <input id="textInput" type="text" placeholder="Type text to send to focused field..." disabled />
+          <input id="textInput" type="text" placeholder="Type text for phone input..." disabled />
           <button id="sendTextBtn" type="button" class="btn" disabled>Send</button>
         </div>
       </div>
@@ -461,7 +534,6 @@
       where
     } from "https://www.gstatic.com/firebasejs/11.4.0/firebase-firestore.js";
 
-    // Project config matching app/google-services.json (droidlink-p2p)
     const firebaseConfig = {
       apiKey: "AIzaSyCn-H_1jA9K_OqhxB4OKKHrcjolhSkz930",
       authDomain: "droidlink-p2p.firebaseapp.com",
@@ -487,6 +559,10 @@
     const fileProtocolBanner = document.getElementById("fileProtocolBanner");
     const errorBanner = document.getElementById("errorBanner");
 
+    const settingsCard = document.getElementById("settingsCard");
+    const toggleSettingsBtn = document.getElementById("toggleSettingsBtn");
+    const quickDisconnectBtn = document.getElementById("quickDisconnectBtn");
+
     const modeFirebaseBtn = document.getElementById("modeFirebaseBtn");
     const modeWsBtn = document.getElementById("modeWsBtn");
     const authControls = document.getElementById("authControls");
@@ -503,6 +579,7 @@
 
     const viewportCard = document.getElementById("viewportCard");
     const video = document.getElementById("screen");
+    const resBadge = document.getElementById("resBadge");
     const emptyState = document.getElementById("emptyState");
 
     const btnBack = document.getElementById("btnBack");
@@ -521,6 +598,7 @@
     let mode = "firebase"; // "firebase" | "ws"
     let currentUser = null;
     let isSessionActive = false;
+    let settingsCollapsed = false;
 
     let ws = null;
     let pc = null;
@@ -537,6 +615,16 @@
     let pendingLocalCandidates = [];
     let dragStart = null;
 
+    function setSettingsCollapsed(collapsed) {
+      settingsCollapsed = collapsed;
+      settingsCard.classList.toggle("hidden", collapsed);
+      toggleSettingsBtn.textContent = collapsed ? "Settings" : "Hide";
+    }
+
+    toggleSettingsBtn.addEventListener("click", () => {
+      setSettingsCollapsed(!settingsCollapsed);
+    });
+
     function setStatus(text, tone = "idle") {
       statusText.textContent = text;
       statusDot.className = "dot";
@@ -550,6 +638,7 @@
         errorBanner.classList.remove("show");
         errorBanner.textContent = "";
       } else {
+        setSettingsCollapsed(false);
         errorBanner.textContent = msg;
         errorBanner.classList.add("show");
       }
@@ -573,6 +662,7 @@
       pinInput.disabled = active;
       connectBtn.classList.toggle("hidden", active);
       disconnectBtn.classList.toggle("hidden", !active);
+      quickDisconnectBtn.classList.toggle("hidden", !active);
       updateConnectAvailability();
     }
 
@@ -674,6 +764,19 @@
     });
 
     disconnectBtn.addEventListener("click", () => disconnect());
+    quickDisconnectBtn.addEventListener("click", () => disconnect());
+
+    video.addEventListener("loadedmetadata", updateResolutionBadge);
+    video.addEventListener("resize", updateResolutionBadge);
+
+    function updateResolutionBadge() {
+      if (video.videoWidth > 0 && video.videoHeight > 0) {
+        resBadge.textContent = `${video.videoWidth}×${video.videoHeight}`;
+        resBadge.classList.remove("hidden");
+      } else {
+        resBadge.classList.add("hidden");
+      }
+    }
 
     function createPeerConnection() {
       pc = new RTCPeerConnection(rtcConfig);
@@ -685,6 +788,7 @@
         video.srcObject = stream;
         video.classList.add("active");
         emptyState.classList.add("hidden");
+        setSettingsCollapsed(true);
       };
 
       pc.ondatachannel = (event) => {
@@ -889,7 +993,8 @@
             currentHostUid = room.hostUid;
             await flushLocalCandidates(roomId, room.hostUid);
           }
-          if (room.offerSdp && !offerHandled) {
+          // Wait strictly for status === "offering" so stale offers from earlier sessions are ignored
+          if (room.status === "offering" && room.offerSdp && !offerHandled) {
             offerHandled = true;
             setStatus("Received offer. Connecting P2P...", "busy");
             try {
@@ -1010,6 +1115,7 @@
 
       video.srcObject = null;
       video.classList.remove("active");
+      resBadge.classList.add("hidden");
       emptyState.classList.remove("hidden");
       setControlsEnabled(false);
       setActiveSessionUi(false);
@@ -1017,6 +1123,7 @@
       if (!preserveStatus) {
         setStatus("Disconnected", "idle");
         showError("");
+        setSettingsCollapsed(false);
       }
     }
 
@@ -1043,6 +1150,19 @@
       if (e.key === "Enter") dispatchRemoteText();
     });
 
+    // Keyboard shortcuts on desktop when not typing in inputs
+    document.addEventListener("keydown", (e) => {
+      const tag = document.activeElement?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA") return;
+      if (!dataChannel || dataChannel.readyState !== "open") return;
+      if (e.key === "Escape") {
+        sendCommand({ type: "global", action: "back" });
+      } else if (e.key === "Home") {
+        e.preventDefault();
+        sendCommand({ type: "global", action: "home" });
+      }
+    });
+
     btnFullscreen.addEventListener("click", () => {
       if (!document.fullscreenElement) {
         viewportCard.requestFullscreen?.();
@@ -1051,7 +1171,8 @@
       }
     });
 
-    // Compute normalized [0,1] coords over the actual rendered video frame (accounts for object-fit: contain letterboxing)
+    video.addEventListener("contextmenu", (e) => e.preventDefault());
+
     function getNormalizedCoords(e) {
       const rect = video.getBoundingClientRect();
       let drawLeft = rect.left;
@@ -1094,14 +1215,16 @@
     video.addEventListener("pointerup", (e) => {
       if (!dragStart) return;
       const end = getNormalizedCoords(e);
+      const elapsed = Date.now() - dragStart.time;
       const dx = Math.abs(end.x - dragStart.x);
       const dy = Math.abs(end.y - dragStart.y);
 
       if (dx < 0.015 && dy < 0.015) {
         showTapIndicator(e.clientX, e.clientY);
-        sendCommand({ type: "tap", x: end.x, y: end.y });
+        const duration = elapsed >= 350 ? Math.min(1500, elapsed) : 50;
+        sendCommand({ type: "tap", x: end.x, y: end.y, duration });
       } else {
-        const duration = Math.min(1000, Math.max(120, Date.now() - dragStart.time));
+        const duration = Math.min(1000, Math.max(120, elapsed));
         sendCommand({
           type: "swipe",
           x1: dragStart.x,

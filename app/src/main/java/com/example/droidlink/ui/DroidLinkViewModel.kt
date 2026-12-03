@@ -96,8 +96,8 @@ class DroidLinkViewModel(
         viewerManager.disconnect()
     }
 
-    fun sendTap(x: Float, y: Float) {
-        viewerManager.sendTap(x, y)
+    fun sendTap(x: Float, y: Float, durationMs: Long = 50L) {
+        viewerManager.sendTap(x, y, durationMs)
     }
 
     fun sendSwipe(x1: Float, y1: Float, x2: Float, y2: Float, durationMs: Long) {
