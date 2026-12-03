@@ -559,7 +559,7 @@ class ViewerSessionManager(
         )
     }
 
-    fun sendTap(x: Float, y: Float, durationMs: Long = 50L) {
+    fun sendTap(x: Float, y: Float, durationMs: Long = 80L) {
         sendCommand(RemoteCommand.Tap(x, y, durationMs))
     }
 
@@ -583,10 +583,22 @@ class ViewerSessionManager(
     }
 
     private fun sendCommand(command: RemoteCommand) {
-        val dc = dataChannel ?: return
-        if (dc.state() != DataChannel.State.OPEN) return
+        val dc = dataChannel
+        val state = dc?.state()
+        if (dc == null || state != DataChannel.State.OPEN) {
+            _state.update {
+                it.copy(
+                    statusDetail = "Control channel not ready (${state?.name?.lowercase() ?: "waiting"})"
+                )
+            }
+            return
+        }
         val bytes = command.toJsonString().toByteArray(Charsets.UTF_8)
-        dc.send(DataChannel.Buffer(ByteBuffer.wrap(bytes), false))
+        val directBuffer = ByteBuffer.allocateDirect(bytes.size).apply {
+            put(bytes)
+            flip()
+        }
+        dc.send(DataChannel.Buffer(directBuffer, false))
     }
 
     fun disconnect(preserveError: Boolean = false) {

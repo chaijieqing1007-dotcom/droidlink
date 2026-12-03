@@ -1160,9 +1160,13 @@
     }
 
     function sendCommand(payload) {
-      if (dataChannel && dataChannel.readyState === "open") {
-        dataChannel.send(JSON.stringify(payload));
+      if (!dataChannel || dataChannel.readyState !== "open") {
+        const dcState = dataChannel ? dataChannel.readyState : "waiting";
+        setStatus(`Control channel not ready (${dcState})`, "busy");
+        return false;
       }
+      dataChannel.send(JSON.stringify(payload));
+      return true;
     }
 
     btnBack.addEventListener("click", () => sendCommand({ type: "global", action: "back" }));
@@ -1173,8 +1177,9 @@
     function dispatchRemoteText() {
       const val = textInput.value;
       if (!val) return;
-      sendCommand({ type: "text", text: val });
-      textInput.value = "";
+      if (sendCommand({ type: "text", text: val })) {
+        textInput.value = "";
+      }
     }
 
     sendTextBtn.addEventListener("click", dispatchRemoteText);
@@ -1239,7 +1244,13 @@
     }
 
     touchOverlay.addEventListener("pointerdown", (e) => {
-      if (!dataChannel || dataChannel.readyState !== "open") return;
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      e.preventDefault();
+      if (!dataChannel || dataChannel.readyState !== "open") {
+        const dcState = dataChannel ? dataChannel.readyState : "waiting";
+        setStatus(`Control channel not ready (${dcState})`, "busy");
+        return;
+      }
       try { touchOverlay.setPointerCapture(e.pointerId); } catch (_) {}
       dragStart = { ...getNormalizedCoords(e), time: Date.now() };
     });
@@ -1253,18 +1264,23 @@
 
       if (dx < 0.015 && dy < 0.015) {
         showTapIndicator(e.clientX, e.clientY);
-        const duration = elapsed >= 350 ? Math.min(1500, elapsed) : 50;
-        sendCommand({ type: "tap", x: end.x, y: end.y, duration });
+        const duration = elapsed >= 350 ? Math.min(1500, elapsed) : 80;
+        if (sendCommand({ type: "tap", x: end.x, y: end.y, duration })) {
+          const kind = duration >= 350 ? "Long press" : "Tap";
+          setStatus(`Sent ${kind} (${Math.round(end.x * 100)}%, ${Math.round(end.y * 100)}%)`, "connected");
+        }
       } else {
         const duration = Math.min(1000, Math.max(120, elapsed));
-        sendCommand({
+        if (sendCommand({
           type: "swipe",
           x1: dragStart.x,
           y1: dragStart.y,
           x2: end.x,
           y2: end.y,
           duration
-        });
+        })) {
+          setStatus(`Sent Swipe (${duration}ms)`, "connected");
+        }
       }
       dragStart = null;
     });

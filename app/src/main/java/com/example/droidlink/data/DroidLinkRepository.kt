@@ -9,11 +9,22 @@ object DroidLinkRepository {
     private val _isAccessibilityEnabled = MutableStateFlow(false)
     val isAccessibilityEnabled: StateFlow<Boolean> = _isAccessibilityEnabled.asStateFlow()
 
+    private val _isAccessibilityEnabledInSettings = MutableStateFlow(false)
+    val isAccessibilityEnabledInSettings: StateFlow<Boolean> =
+        _isAccessibilityEnabledInSettings.asStateFlow()
+
     private val _hostState = MutableStateFlow(HostServiceState())
     val hostState: StateFlow<HostServiceState> = _hostState.asStateFlow()
 
     fun setAccessibilityEnabled(enabled: Boolean) {
         _isAccessibilityEnabled.value = enabled
+        if (enabled) {
+            _isAccessibilityEnabledInSettings.value = true
+        }
+    }
+
+    fun setAccessibilityEnabledInSettings(enabledInSettings: Boolean) {
+        _isAccessibilityEnabledInSettings.value = enabledInSettings
     }
 
     fun updateHostState(transform: (HostServiceState) -> HostServiceState) {

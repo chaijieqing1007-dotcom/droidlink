@@ -13,7 +13,13 @@
     <string name="label_room_pin">Room PIN (optional)</string>
     <string name="accessibility_status_enabled">Accessibility Service Active</string>
     <string name="accessibility_status_disabled">Accessibility Service Inactive</string>
+    <string name="accessibility_status_unbound">Accessibility Needs Re-Toggle</string>
     <string name="accessibility_step_hint">Required so remote taps, swipes, and text input can execute on this phone.</string>
+    <string name="accessibility_unbound_hint">Android unbound the service (common after an app update). Turn DroidLink OFF then back ON in Accessibility Settings.</string>
+    <string name="accessibility_running_warning">Remote touch control is OFF: Viewers can see your screen, but taps will not work until Accessibility Service is active.</string>
+    <string name="accessibility_start_dialog_title">Remote Touch Control Is Off</string>
+    <string name="accessibility_start_dialog_body">DroidLink Accessibility Service is not currently active. Viewers can view your screen, but direct touch control will not respond until Accessibility is enabled.</string>
+    <string name="btn_stream_view_only">Share View-Only</string>
     <string name="btn_enable_accessibility">Enable Accessibility Service</string>
     <string name="btn_open_accessibility_settings">Accessibility Settings</string>
     <string name="btn_start_host">Start P2P Remote Host</string>

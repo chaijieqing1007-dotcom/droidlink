@@ -41,12 +41,12 @@ enum class GlobalAction(val wireValue: String) {
 sealed interface RemoteCommand {
     fun toJsonString(): String
 
-    data class Tap(val x: Float, val y: Float, val durationMs: Long = 50L) : RemoteCommand {
+    data class Tap(val x: Float, val y: Float, val durationMs: Long = 80L) : RemoteCommand {
         override fun toJsonString(): String = JSONObject().apply {
             put("type", "tap")
             put("x", x.coerceIn(0f, 1f).toDouble())
             put("y", y.coerceIn(0f, 1f).toDouble())
-            put("duration", durationMs.coerceIn(40L, 2000L))
+            put("duration", durationMs.coerceIn(60L, 2000L))
         }.toString()
     }
 

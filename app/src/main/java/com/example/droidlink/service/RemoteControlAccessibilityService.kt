@@ -81,13 +81,18 @@ class RemoteControlAccessibilityService : AccessibilityService() {
                 "tap" -> {
                     val x = (json.getDouble("x").coerceIn(0.0, 1.0) * w).toFloat().coerceIn(1f, maxX)
                     val y = (json.getDouble("y").coerceIn(0.0, 1.0) * h).toFloat().coerceIn(1f, maxY)
-                    val duration = json.optLong("duration", 50L).coerceIn(40L, 2000L)
+                    val duration = json.optLong("duration", 80L).coerceIn(60L, 2000L)
                     val label = if (duration >= 300L) {
                         "Long press (${x.toInt()}, ${y.toInt()})"
                     } else {
                         "Tap (${x.toInt()}, ${y.toInt()})"
                     }
-                    performGesture(Path().apply { moveTo(x, y) }, duration, label, onResult)
+                    // Many OEM Android touch dispatchers ignore zero-length paths; add a 0.5px sub-slop step.
+                    val tapPath = Path().apply {
+                        moveTo(x, y)
+                        lineTo((x + 0.5f).coerceAtMost(maxX), (y + 0.5f).coerceAtMost(maxY))
+                    }
+                    performGesture(tapPath, duration, label, onResult)
                 }
 
                 "swipe" -> {

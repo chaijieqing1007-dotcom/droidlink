@@ -498,6 +498,9 @@ class ScreenShareService : Service() {
                         return
                     }
                     accessibility.handleCommand(commandJson) { ok, detail ->
+                        if (!ok) {
+                            DroidLinkRepository.recordRemoteCommand("Failed: $detail")
+                        }
                         sendHostStatusToViewer(ok = ok, message = detail)
                     }
                 }
@@ -514,7 +517,11 @@ class ScreenShareService : Service() {
             put("message", message)
         }.toString()
         val bytes = payload.toByteArray(Charsets.UTF_8)
-        dc.send(DataChannel.Buffer(java.nio.ByteBuffer.wrap(bytes), false))
+        val directBuffer = java.nio.ByteBuffer.allocateDirect(bytes.size).apply {
+            put(bytes)
+            flip()
+        }
+        dc.send(DataChannel.Buffer(directBuffer, false))
     }
 
     private suspend fun handleViewerDisconnected(expectedGeneration: Long) {

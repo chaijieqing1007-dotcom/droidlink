@@ -41,6 +41,8 @@ class DroidLinkViewModel(
     val pin: StateFlow<String> = _pin.asStateFlow()
 
     val isAccessibilityEnabled: StateFlow<Boolean> = DroidLinkRepository.isAccessibilityEnabled
+    val isAccessibilityEnabledInSettings: StateFlow<Boolean> =
+        DroidLinkRepository.isAccessibilityEnabledInSettings
     val hostState: StateFlow<HostServiceState> = DroidLinkRepository.hostState
     val viewerState: StateFlow<ViewerSessionState> = viewerManager.state
     val remoteVideoTrack: StateFlow<VideoTrack?> = viewerManager.remoteVideoTrack
@@ -68,10 +70,11 @@ class DroidLinkViewModel(
         val enabledByInstance = RemoteControlAccessibilityService.instance != null
         val enabledInSettings = isAccessibilityServiceEnabledInSettings(context)
         DroidLinkRepository.setAccessibilityEnabled(enabledByInstance)
+        DroidLinkRepository.setAccessibilityEnabledInSettings(enabledInSettings)
         if (!enabledByInstance && enabledInSettings) {
             DroidLinkRepository.updateHostState {
                 if (it.isRunning && it.lastCommandLabel == null) {
-                    it.copy(lastCommandLabel = "Re-enable Accessibility Service in Settings")
+                    it.copy(lastCommandLabel = "Re-toggle Accessibility Service in Settings")
                 } else {
                     it
                 }
@@ -105,7 +108,7 @@ class DroidLinkViewModel(
         viewerManager.disconnect()
     }
 
-    fun sendTap(x: Float, y: Float, durationMs: Long = 50L) {
+    fun sendTap(x: Float, y: Float, durationMs: Long = 80L) {
         viewerManager.sendTap(x, y, durationMs)
     }
 

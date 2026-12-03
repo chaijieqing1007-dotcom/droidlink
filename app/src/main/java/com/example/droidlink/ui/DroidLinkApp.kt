@@ -128,6 +128,7 @@ private fun AuthenticatedDroidLinkApp(
     val roomId by viewModel.roomId.collectAsStateWithLifecycle()
     val pin by viewModel.pin.collectAsStateWithLifecycle()
     val isAccessibilityEnabled by viewModel.isAccessibilityEnabled.collectAsStateWithLifecycle()
+    val isAccessibilityEnabledInSettings by viewModel.isAccessibilityEnabledInSettings.collectAsStateWithLifecycle()
     val hostState by viewModel.hostState.collectAsStateWithLifecycle()
     val viewerState by viewModel.viewerState.collectAsStateWithLifecycle()
     val remoteVideoTrack by viewModel.remoteVideoTrack.collectAsStateWithLifecycle()
@@ -315,6 +316,7 @@ private fun AuthenticatedDroidLinkApp(
                         roomId = roomId,
                         pin = pin,
                         isAccessibilityEnabled = isAccessibilityEnabled,
+                        isAccessibilityEnabledInSettings = isAccessibilityEnabledInSettings,
                         hostState = hostState,
                         onSignalingModeChange = viewModel::updateSignalingMode,
                         onWsUrlChange = viewModel::updateWsUrl,

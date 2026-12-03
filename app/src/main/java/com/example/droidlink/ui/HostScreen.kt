@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -56,6 +57,7 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -89,6 +91,7 @@ fun HostScreen(
     roomId: String,
     pin: String,
     isAccessibilityEnabled: Boolean,
+    isAccessibilityEnabledInSettings: Boolean,
     hostState: HostServiceState,
     onSignalingModeChange: (SignalingMode) -> Unit,
     onWsUrlChange: (String) -> Unit,
@@ -100,6 +103,54 @@ fun HostScreen(
     modifier: Modifier = Modifier
 ) {
     var pinVisible by rememberSaveable { mutableStateOf(false) }
+    var showAccessibilityPrompt by rememberSaveable { mutableStateOf(false) }
+
+    if (showAccessibilityPrompt) {
+        AlertDialog(
+            onDismissRequest = { showAccessibilityPrompt = false },
+            icon = {
+                Icon(
+                    imageVector = Icons.Default.WarningAmber,
+                    contentDescription = null,
+                    tint = AmberWarning
+                )
+            },
+            title = { Text(stringResource(R.string.accessibility_start_dialog_title)) },
+            text = {
+                Text(
+                    text = stringResource(
+                        if (isAccessibilityEnabledInSettings) {
+                            R.string.accessibility_unbound_hint
+                        } else {
+                            R.string.accessibility_start_dialog_body
+                        }
+                    )
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showAccessibilityPrompt = false
+                        onOpenAccessibilitySettings()
+                    },
+                    modifier = Modifier.testTag("dialog_enable_accessibility_button")
+                ) {
+                    Text(stringResource(R.string.btn_open_accessibility_settings))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showAccessibilityPrompt = false
+                        onStartHost()
+                    },
+                    modifier = Modifier.testTag("dialog_stream_view_only_button")
+                ) {
+                    Text(stringResource(R.string.btn_stream_view_only))
+                }
+            }
+        )
+    }
 
     Box(
         modifier = modifier
@@ -118,6 +169,7 @@ fun HostScreen(
 
             AccessibilityStatusCard(
                 isEnabled = isAccessibilityEnabled,
+                isEnabledInSettings = isAccessibilityEnabledInSettings,
                 onOpenSettings = onOpenAccessibilitySettings
             )
 
@@ -297,6 +349,41 @@ fun HostScreen(
                 }
             }
 
+            AnimatedVisibility(visible = hostState.isRunning && !isAccessibilityEnabled) {
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = AmberWarning.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, AmberWarning.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("host_accessibility_warning_banner")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.WarningAmber,
+                            contentDescription = "Warning",
+                            tint = AmberWarning
+                        )
+                        Text(
+                            text = stringResource(
+                                if (isAccessibilityEnabledInSettings) {
+                                    R.string.accessibility_unbound_hint
+                                } else {
+                                    R.string.accessibility_running_warning
+                                }
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+
             AnimatedVisibility(visible = hostState.isRunning && hostState.commandCount > 0) {
                 Surface(
                     shape = MaterialTheme.shapes.medium,
@@ -339,7 +426,13 @@ fun HostScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Button(
-                    onClick = onStartHost,
+                    onClick = {
+                        if (isAccessibilityEnabled) {
+                            onStartHost()
+                        } else {
+                            showAccessibilityPrompt = true
+                        }
+                    },
                     enabled = !hostState.isRunning,
                     shape = MaterialTheme.shapes.medium,
                     modifier = Modifier
@@ -592,6 +685,7 @@ private val RoundedCornerShapeCircle = CircleShape
 @Composable
 private fun AccessibilityStatusCard(
     isEnabled: Boolean,
+    isEnabledInSettings: Boolean,
     onOpenSettings: () -> Unit
 ) {
     val accentColor = if (isEnabled) EmeraldActive else AmberWarning
@@ -626,17 +720,23 @@ private fun AccessibilityStatusCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = stringResource(
-                            if (isEnabled) {
-                                R.string.accessibility_status_enabled
-                            } else {
-                                R.string.accessibility_status_disabled
+                            when {
+                                isEnabled -> R.string.accessibility_status_enabled
+                                isEnabledInSettings -> R.string.accessibility_status_unbound
+                                else -> R.string.accessibility_status_disabled
                             }
                         ),
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = stringResource(R.string.accessibility_step_hint),
+                        text = stringResource(
+                            if (!isEnabled && isEnabledInSettings) {
+                                R.string.accessibility_unbound_hint
+                            } else {
+                                R.string.accessibility_step_hint
+                            }
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

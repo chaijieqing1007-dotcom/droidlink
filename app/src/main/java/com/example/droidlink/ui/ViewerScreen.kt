@@ -410,11 +410,13 @@ fun ViewerScreen(
                                     val dx = abs(x2 - x1)
                                     val dy = abs(y2 - y1)
                                     if (dx < 0.015f && dy < 0.015f) {
-                                        tapIndicator = lastPos
+                                        if (viewerState.dataChannelOpen) {
+                                            tapIndicator = lastPos
+                                        }
                                         val tapDur = if (pressDuration >= 350L) {
                                             pressDuration.coerceIn(350L, 1500L)
                                         } else {
-                                            50L
+                                            80L
                                         }
                                         onTap(x2, y2, tapDur)
                                     } else {
