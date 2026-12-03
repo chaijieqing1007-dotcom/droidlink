@@ -303,6 +303,21 @@
       max-width: 100%;
       max-height: 100%;
       object-fit: contain;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+      pointer-events: none;
+      display: none;
+    }
+
+    #screen.active {
+      display: block;
+    }
+
+    #touchOverlay {
+      position: absolute;
+      inset: 0;
+      z-index: 4;
       touch-action: none;
       user-select: none;
       -webkit-user-select: none;
@@ -311,7 +326,7 @@
       display: none;
     }
 
-    #screen.active {
+    #touchOverlay.active {
       display: block;
     }
 
@@ -483,6 +498,7 @@
     <!-- Remote video viewport -->
     <div id="viewportCard" class="viewport-card">
       <video id="screen" autoplay playsinline muted></video>
+      <div id="touchOverlay"></div>
       <span id="resBadge" class="res-badge hidden"></span>
       <div id="emptyState" class="empty-state">
         <h2>No Active Stream</h2>
@@ -579,6 +595,7 @@
 
     const viewportCard = document.getElementById("viewportCard");
     const video = document.getElementById("screen");
+    const touchOverlay = document.getElementById("touchOverlay");
     const resBadge = document.getElementById("resBadge");
     const emptyState = document.getElementById("emptyState");
 
@@ -787,6 +804,7 @@
           : new MediaStream([event.track]);
         video.srcObject = stream;
         video.classList.add("active");
+        touchOverlay.classList.add("active");
         emptyState.classList.add("hidden");
         setSettingsCollapsed(true);
       };
@@ -796,6 +814,19 @@
         dataChannel.onopen = () => {
           setStatus("P2P Connected", "connected");
           setControlsEnabled(true);
+        };
+        dataChannel.onmessage = (msgEvent) => {
+          try {
+            const payload = JSON.parse(msgEvent.data);
+            if (payload.type === "host-status" && payload.message) {
+              if (payload.ok) {
+                setStatus(payload.message, "connected");
+              } else {
+                setStatus(payload.message, "error");
+                showError(payload.message);
+              }
+            }
+          } catch (_) {}
         };
         dataChannel.onclose = () => {
           setControlsEnabled(false);
@@ -1115,6 +1146,7 @@
 
       video.srcObject = null;
       video.classList.remove("active");
+      touchOverlay.classList.remove("active");
       resBadge.classList.add("hidden");
       emptyState.classList.remove("hidden");
       setControlsEnabled(false);
@@ -1171,7 +1203,7 @@
       }
     });
 
-    video.addEventListener("contextmenu", (e) => e.preventDefault());
+    touchOverlay.addEventListener("contextmenu", (e) => e.preventDefault());
 
     function getNormalizedCoords(e) {
       const rect = video.getBoundingClientRect();
@@ -1206,13 +1238,13 @@
       setTimeout(() => ring.remove(), 360);
     }
 
-    video.addEventListener("pointerdown", (e) => {
+    touchOverlay.addEventListener("pointerdown", (e) => {
       if (!dataChannel || dataChannel.readyState !== "open") return;
-      video.setPointerCapture(e.pointerId);
+      try { touchOverlay.setPointerCapture(e.pointerId); } catch (_) {}
       dragStart = { ...getNormalizedCoords(e), time: Date.now() };
     });
 
-    video.addEventListener("pointerup", (e) => {
+    touchOverlay.addEventListener("pointerup", (e) => {
       if (!dragStart) return;
       const end = getNormalizedCoords(e);
       const elapsed = Date.now() - dragStart.time;
@@ -1237,7 +1269,7 @@
       dragStart = null;
     });
 
-    video.addEventListener("pointercancel", () => {
+    touchOverlay.addEventListener("pointercancel", () => {
       dragStart = null;
     });
 

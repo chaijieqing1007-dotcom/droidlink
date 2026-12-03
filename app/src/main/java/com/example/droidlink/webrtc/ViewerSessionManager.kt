@@ -413,7 +413,25 @@ class ViewerSessionManager(
                         dataChannel = dc
                         dc?.registerObserver(object : DataChannel.Observer {
                             override fun onBufferedAmountChange(prev: Long) {}
-                            override fun onMessage(buffer: DataChannel.Buffer) {}
+                            override fun onMessage(buffer: DataChannel.Buffer) {
+                                runCatching {
+                                    val bytes = ByteArray(buffer.data.remaining())
+                                    buffer.data.get(bytes)
+                                    val msg = JSONObject(String(bytes, Charsets.UTF_8))
+                                    if (msg.optString("type") == "host-status") {
+                                        val ok = msg.optBoolean("ok", true)
+                                        val detail = msg.optString("message")
+                                        if (detail.isNotEmpty()) {
+                                            _state.update {
+                                                it.copy(
+                                                    statusDetail = detail,
+                                                    errorMessage = if (ok) null else detail
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             override fun onStateChange() {
                                 val isOpen = dc.state() == DataChannel.State.OPEN
                                 _state.update {

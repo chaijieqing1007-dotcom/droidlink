@@ -263,19 +263,28 @@ class ScreenShareService : Service() {
     }
 
     private fun getHostCaptureSize(): Pair<Int, Int> {
-        val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        val (rawW, rawH) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val bounds = wm.currentWindowMetrics.bounds
-            bounds.width() to bounds.height()
-        } else {
+        var rawW = 0
+        var rawH = 0
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching {
+                val wm = getSystemService(WindowManager::class.java)
+                val bounds = wm.maximumWindowMetrics.bounds
+                rawW = bounds.width()
+                rawH = bounds.height()
+            }
+        }
+        if (rawW <= 0 || rawH <= 0) {
+            val dm = getSystemService(Context.DISPLAY_SERVICE) as android.hardware.display.DisplayManager
+            val display = dm.getDisplay(android.view.Display.DEFAULT_DISPLAY)
             val metrics = DisplayMetrics()
             @Suppress("DEPRECATION")
-            wm.defaultDisplay.getRealMetrics(metrics)
-            metrics.widthPixels to metrics.heightPixels
+            display?.getRealMetrics(metrics)
+            rawW = metrics.widthPixels
+            rawH = metrics.heightPixels
         }
 
-        val safeW = rawW.coerceAtLeast(360)
-        val safeH = rawH.coerceAtLeast(640)
+        val safeW = rawW.takeIf { it > 0 } ?: 720
+        val safeH = rawH.takeIf { it > 0 } ?: 1280
         val shortSide = minOf(safeW, safeH)
         val maxShortSide = 720f
         val scale = if (shortSide > maxShortSide) maxShortSide / shortSide else 1f
@@ -479,10 +488,33 @@ class ScreenShareService : Service() {
                     val bytes = ByteArray(buffer.data.remaining())
                     buffer.data.get(bytes)
                     val commandJson = String(bytes, Charsets.UTF_8)
-                    RemoteControlAccessibilityService.instance?.handleCommand(commandJson)
+                    val accessibility = RemoteControlAccessibilityService.instance
+                    if (accessibility == null) {
+                        DroidLinkRepository.recordRemoteCommand("Ignored: Accessibility OFF")
+                        sendHostStatusToViewer(
+                            ok = false,
+                            message = "Accessibility Service is OFF on Host phone"
+                        )
+                        return
+                    }
+                    accessibility.handleCommand(commandJson) { ok, detail ->
+                        sendHostStatusToViewer(ok = ok, message = detail)
+                    }
                 }
             })
         }
+    }
+
+    private fun sendHostStatusToViewer(ok: Boolean, message: String) {
+        val dc = dataChannel ?: return
+        if (dc.state() != DataChannel.State.OPEN) return
+        val payload = JSONObject().apply {
+            put("type", "host-status")
+            put("ok", ok)
+            put("message", message)
+        }.toString()
+        val bytes = payload.toByteArray(Charsets.UTF_8)
+        dc.send(DataChannel.Buffer(java.nio.ByteBuffer.wrap(bytes), false))
     }
 
     private suspend fun handleViewerDisconnected(expectedGeneration: Long) {

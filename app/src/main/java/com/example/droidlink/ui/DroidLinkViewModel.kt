@@ -67,7 +67,16 @@ class DroidLinkViewModel(
     fun refreshAccessibilityStatus(context: Context) {
         val enabledByInstance = RemoteControlAccessibilityService.instance != null
         val enabledInSettings = isAccessibilityServiceEnabledInSettings(context)
-        DroidLinkRepository.setAccessibilityEnabled(enabledByInstance || enabledInSettings)
+        DroidLinkRepository.setAccessibilityEnabled(enabledByInstance)
+        if (!enabledByInstance && enabledInSettings) {
+            DroidLinkRepository.updateHostState {
+                if (it.isRunning && it.lastCommandLabel == null) {
+                    it.copy(lastCommandLabel = "Re-enable Accessibility Service in Settings")
+                } else {
+                    it
+                }
+            }
+        }
     }
 
     private fun isAccessibilityServiceEnabledInSettings(context: Context): Boolean {
