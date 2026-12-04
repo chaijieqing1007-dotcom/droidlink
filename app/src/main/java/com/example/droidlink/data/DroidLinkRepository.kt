@@ -27,6 +27,9 @@ object DroidLinkRepository {
     private val _debugLogs = MutableStateFlow<List<String>>(emptyList())
     val debugLogs: StateFlow<List<String>> = _debugLogs.asStateFlow()
 
+    private val _nodeClickCompatMode = MutableStateFlow(false)
+    val nodeClickCompatMode: StateFlow<Boolean> = _nodeClickCompatMode.asStateFlow()
+
     fun setAccessibilityEnabled(enabled: Boolean) {
         _isAccessibilityEnabled.value = enabled
         if (enabled) {
@@ -36,6 +39,13 @@ object DroidLinkRepository {
 
     fun setAccessibilityEnabledInSettings(enabledInSettings: Boolean) {
         _isAccessibilityEnabledInSettings.value = enabledInSettings
+    }
+
+    fun setNodeClickCompatMode(enabled: Boolean) {
+        if (_nodeClickCompatMode.value != enabled) {
+            _nodeClickCompatMode.value = enabled
+            addDebugLog("Accessibility", "Node-click compat mode -> $enabled")
+        }
     }
 
     fun updateHostState(transform: (HostServiceState) -> HostServiceState) {

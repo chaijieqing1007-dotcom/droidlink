@@ -22,6 +22,7 @@ import com.example.droidlink.data.DroidLinkRepository
 import com.example.droidlink.data.FirestoreSignalingRepository
 import com.example.droidlink.data.HostConnectionPhase
 import com.example.droidlink.data.SignalingMode
+import com.example.droidlink.shizuku.ShizukuControlManager
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.CancellationException
@@ -140,6 +141,7 @@ class ScreenShareService : Service() {
         }
 
         startForegroundNotification()
+        ShizukuControlManager.init(applicationContext)
 
         val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, Activity.RESULT_CANCELED)
         if (resultCode != Activity.RESULT_OK) {
@@ -501,27 +503,80 @@ class ScreenShareService : Service() {
                     DroidLinkRepository.addDebugLog("Host", "RX DC: $commandJson")
                     val cmdType = runCatching { JSONObject(commandJson).optString("type") }.getOrDefault("")
                     val accessibility = RemoteControlAccessibilityService.instance
+                    val shizukuReady = ShizukuControlManager.isReady()
+
                     if (cmdType == "ping") {
                         val accSetting = DroidLinkRepository.isAccessibilityEnabledInSettings.value
-                        val msg = "Pong! AccBound=${accessibility != null}, AccSetting=$accSetting"
+                        val msg = "Pong! ShizukuReady=$shizukuReady, AccBound=${accessibility != null}, AccSetting=$accSetting"
                         DroidLinkRepository.recordRemoteCommand(msg)
-                        sendHostStatusToViewer(ok = accessibility != null, message = msg)
-                        return
-                    }
-                    if (accessibility == null) {
-                        DroidLinkRepository.addDebugLog("Host", "Rejected: AccessibilityService.instance is null")
-                        DroidLinkRepository.recordRemoteCommand("Ignored: Accessibility OFF")
                         sendHostStatusToViewer(
-                            ok = false,
-                            message = "Accessibility Service is OFF on Host phone"
+                            ok = shizukuReady || accessibility != null,
+                            message = msg
                         )
                         return
                     }
-                    accessibility.handleCommand(commandJson) { ok, detail ->
-                        if (!ok) {
-                            DroidLinkRepository.recordRemoteCommand("Failed: $detail")
+
+                    if (cmdType == "text") {
+                        when {
+                            accessibility != null -> {
+                                accessibility.handleCommand(commandJson) { ok, detail ->
+                                    if (!ok) {
+                                        DroidLinkRepository.recordRemoteCommand("Failed: $detail")
+                                    }
+                                    sendHostStatusToViewer(ok = ok, message = detail)
+                                }
+                            }
+
+                            shizukuReady -> {
+                                ShizukuControlManager.handleCommand(commandJson) { ok, detail ->
+                                    if (!ok) {
+                                        DroidLinkRepository.recordRemoteCommand("Failed: $detail")
+                                    }
+                                    sendHostStatusToViewer(ok = ok, message = detail)
+                                }
+                            }
+
+                            else -> {
+                                DroidLinkRepository.recordRemoteCommand("Ignored: No Control Service")
+                                sendHostStatusToViewer(
+                                    ok = false,
+                                    message = "Enable Shizuku or Accessibility Service on Host phone"
+                                )
+                            }
                         }
-                        sendHostStatusToViewer(ok = ok, message = detail)
+                        return
+                    }
+
+                    when {
+                        shizukuReady -> {
+                            ShizukuControlManager.handleCommand(commandJson) { ok, detail ->
+                                if (!ok) {
+                                    DroidLinkRepository.recordRemoteCommand("Failed: $detail")
+                                }
+                                sendHostStatusToViewer(ok = ok, message = detail)
+                            }
+                        }
+
+                        accessibility != null -> {
+                            accessibility.handleCommand(commandJson) { ok, detail ->
+                                if (!ok) {
+                                    DroidLinkRepository.recordRemoteCommand("Failed: $detail")
+                                }
+                                sendHostStatusToViewer(ok = ok, message = detail)
+                            }
+                        }
+
+                        else -> {
+                            DroidLinkRepository.addDebugLog(
+                                "Host",
+                                "Rejected: Shizuku not bound and AccessibilityService.instance is null"
+                            )
+                            DroidLinkRepository.recordRemoteCommand("Ignored: Control Engine OFF")
+                            sendHostStatusToViewer(
+                                ok = false,
+                                message = "Enable Shizuku Touch or Accessibility Service on Host phone"
+                            )
+                        }
                     }
                 }
             })

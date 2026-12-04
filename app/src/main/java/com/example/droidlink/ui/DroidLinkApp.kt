@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionManager
+import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -129,21 +130,35 @@ private fun AuthenticatedDroidLinkApp(
     val pin by viewModel.pin.collectAsStateWithLifecycle()
     val isAccessibilityEnabled by viewModel.isAccessibilityEnabled.collectAsStateWithLifecycle()
     val isAccessibilityEnabledInSettings by viewModel.isAccessibilityEnabledInSettings.collectAsStateWithLifecycle()
+    val isOverlayPermissionGranted by viewModel.isOverlayPermissionGranted.collectAsStateWithLifecycle()
+    val isBatteryOptimizationIgnored by viewModel.isBatteryOptimizationIgnored.collectAsStateWithLifecycle()
+    val shizukuStatus by viewModel.shizukuStatus.collectAsStateWithLifecycle()
     val hostState by viewModel.hostState.collectAsStateWithLifecycle()
     val viewerState by viewModel.viewerState.collectAsStateWithLifecycle()
     val remoteVideoTrack by viewModel.remoteVideoTrack.collectAsStateWithLifecycle()
     val debugLogs by viewModel.debugLogs.collectAsStateWithLifecycle()
+    val nodeClickCompatMode by viewModel.nodeClickCompatMode.collectAsStateWithLifecycle()
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         viewModel.refreshAccessibilityStatus(context)
+        viewModel.refreshOverlayPermission(context)
+        viewModel.refreshShizukuStatus()
     }
 
     val notificationPermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { _ -> }
 
+    val overlayPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        viewModel.refreshOverlayPermission(context)
+    }
+
     LaunchedEffect(Unit) {
         viewModel.refreshAccessibilityStatus(context)
+        viewModel.refreshOverlayPermission(context)
+        viewModel.refreshShizukuStatus()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
                 != PackageManager.PERMISSION_GRANTED
@@ -318,6 +333,10 @@ private fun AuthenticatedDroidLinkApp(
                         pin = pin,
                         isAccessibilityEnabled = isAccessibilityEnabled,
                         isAccessibilityEnabledInSettings = isAccessibilityEnabledInSettings,
+                        isOverlayPermissionGranted = isOverlayPermissionGranted,
+                        isBatteryOptimizationIgnored = isBatteryOptimizationIgnored,
+                        shizukuStatus = shizukuStatus,
+                        nodeClickCompatMode = nodeClickCompatMode,
                         hostState = hostState,
                         debugLogs = debugLogs,
                         onSignalingModeChange = viewModel::updateSignalingMode,
@@ -327,7 +346,34 @@ private fun AuthenticatedDroidLinkApp(
                         onOpenAccessibilitySettings = {
                             context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                         },
+                        onOpenOverlaySettings = {
+                            val packageIntent = Intent(
+                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                Uri.parse("package:${context.packageName}")
+                            )
+                            runCatching {
+                                overlayPermLauncher.launch(packageIntent)
+                            }.onFailure {
+                                overlayPermLauncher.launch(
+                                    Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION)
+                                )
+                            }
+                        },
+                        onOpenAppSettings = {
+                            val appInfoIntent = Intent(
+                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.parse("package:${context.packageName}")
+                            )
+                            runCatching { context.startActivity(appInfoIntent) }
+                        },
+                        onNodeClickCompatModeChange = viewModel::setNodeClickCompatMode,
                         onRunAccessibilitySelfTest = viewModel::runAccessibilitySelfTest,
+                        onRunAccessibilitySelfTestNodeClick = viewModel::runAccessibilitySelfTestNodeClick,
+                        onOpenShizukuApp = { viewModel.openShizukuApp(context) },
+                        onRequestShizukuPermission = viewModel::requestShizukuPermission,
+                        onRebindShizuku = viewModel::rebindShizuku,
+                        onRefreshShizuku = viewModel::refreshShizukuStatus,
+                        onRunShizukuSelfTest = viewModel::runShizukuSelfTest,
                         onClearDebugLogs = viewModel::clearDebugLogs,
                         onStartHost = {
                             val mgr = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE)

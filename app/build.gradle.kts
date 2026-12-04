@@ -46,6 +46,7 @@ android {
 
     buildFeatures {
         compose = true
+        aidl = true
     }
 }
 
@@ -73,4 +74,6 @@ dependencies {
     implementation(libs.googleid)
     implementation(libs.stream.webrtc.android)
     implementation(libs.okhttp)
+    implementation(libs.shizuku.api)
+    implementation(libs.shizuku.provider)
 }

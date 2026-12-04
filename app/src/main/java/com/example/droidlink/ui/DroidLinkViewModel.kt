@@ -3,6 +3,9 @@ package com.example.droidlink.ui
 import android.app.Application
 import android.content.ComponentName
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
 import android.provider.Settings
 import android.text.TextUtils
 import androidx.lifecycle.AndroidViewModel
@@ -13,6 +16,8 @@ import com.example.droidlink.data.HostServiceState
 import com.example.droidlink.data.SignalingMode
 import com.example.droidlink.data.ViewerSessionState
 import com.example.droidlink.service.RemoteControlAccessibilityService
+import com.example.droidlink.shizuku.ShizukuControlManager
+import com.example.droidlink.shizuku.ShizukuStatus
 import com.example.droidlink.webrtc.ViewerSessionManager
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -26,7 +31,12 @@ class DroidLinkViewModel(
     firestore: FirebaseFirestore
 ) : AndroidViewModel(application) {
 
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val viewerManager = ViewerSessionManager(application.applicationContext, firestore)
+
+    init {
+        ShizukuControlManager.init(application.applicationContext)
+    }
 
     private val _signalingMode = MutableStateFlow(SignalingMode.FIREBASE_CLOUD)
     val signalingMode: StateFlow<SignalingMode> = _signalingMode.asStateFlow()
@@ -43,10 +53,16 @@ class DroidLinkViewModel(
     val isAccessibilityEnabled: StateFlow<Boolean> = DroidLinkRepository.isAccessibilityEnabled
     val isAccessibilityEnabledInSettings: StateFlow<Boolean> =
         DroidLinkRepository.isAccessibilityEnabledInSettings
+    private val _isOverlayPermissionGranted = MutableStateFlow(false)
+    val isOverlayPermissionGranted: StateFlow<Boolean> = _isOverlayPermissionGranted.asStateFlow()
+    private val _isBatteryOptimizationIgnored = MutableStateFlow(false)
+    val isBatteryOptimizationIgnored: StateFlow<Boolean> = _isBatteryOptimizationIgnored.asStateFlow()
+    val shizukuStatus: StateFlow<ShizukuStatus> = ShizukuControlManager.status
     val hostState: StateFlow<HostServiceState> = DroidLinkRepository.hostState
     val viewerState: StateFlow<ViewerSessionState> = viewerManager.state
     val remoteVideoTrack: StateFlow<VideoTrack?> = viewerManager.remoteVideoTrack
     val debugLogs: StateFlow<List<String>> = DroidLinkRepository.debugLogs
+    val nodeClickCompatMode: StateFlow<Boolean> = DroidLinkRepository.nodeClickCompatMode
 
     val viewerEglContext: EglBase.Context?
         get() = viewerManager.eglContext
@@ -133,6 +149,10 @@ class DroidLinkViewModel(
         DroidLinkRepository.clearDebugLogs()
     }
 
+    fun setNodeClickCompatMode(enabled: Boolean) {
+        DroidLinkRepository.setNodeClickCompatMode(enabled)
+    }
+
     fun runAccessibilitySelfTest(
         targetScreenX: Float,
         targetScreenY: Float,
@@ -145,6 +165,61 @@ class DroidLinkViewModel(
             return
         }
         service.performSelfTestTap(targetScreenX, targetScreenY, onResult)
+    }
+
+    fun runAccessibilitySelfTestNodeClick(
+        targetScreenX: Float,
+        targetScreenY: Float,
+        onResult: (Boolean, String) -> Unit
+    ) {
+        val service = RemoteControlAccessibilityService.instance
+        if (service == null) {
+            onResult(false, "Accessibility Service not bound")
+            return
+        }
+        service.performSelfTestNodeClick(targetScreenX, targetScreenY, onResult)
+    }
+
+    fun refreshShizukuStatus() {
+        ShizukuControlManager.refreshState()
+    }
+
+    fun refreshOverlayPermission(context: Context) {
+        val granted = Settings.canDrawOverlays(context)
+        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val batteryIgnored = pm?.isIgnoringBatteryOptimizations(context.packageName) ?: false
+        if (_isOverlayPermissionGranted.value != granted || _isBatteryOptimizationIgnored.value != batteryIgnored) {
+            DroidLinkRepository.addDebugLog(
+                "Overlay",
+                "canDrawOverlays=$granted, batteryOptimizationIgnored=$batteryIgnored"
+            )
+        }
+        _isOverlayPermissionGranted.value = granted
+        _isBatteryOptimizationIgnored.value = batteryIgnored
+    }
+
+    fun requestShizukuPermission() {
+        ShizukuControlManager.requestPermissionOrBind()
+    }
+
+    fun rebindShizuku() {
+        ShizukuControlManager.rebindUserService()
+    }
+
+    fun openShizukuApp(context: Context) {
+        ShizukuControlManager.openShizukuOrInstall(context)
+    }
+
+    fun runShizukuSelfTest(
+        targetScreenX: Float,
+        targetScreenY: Float,
+        onResult: (Boolean, String) -> Unit
+    ) {
+        ShizukuControlManager.performSelfTestTap(targetScreenX, targetScreenY) { ok, detail ->
+            mainHandler.post {
+                onResult(ok, detail)
+            }
+        }
     }
 
     fun updateRemoteVideoDimensions(width: Int, height: Int) {
