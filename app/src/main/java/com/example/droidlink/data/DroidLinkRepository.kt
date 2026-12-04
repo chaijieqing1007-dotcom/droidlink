@@ -4,8 +4,16 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 object DroidLinkRepository {
+    private const val MAX_LOG_LINES = 80
+    private val timeFormat = ThreadLocal.withInitial {
+        SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
+    }
+
     private val _isAccessibilityEnabled = MutableStateFlow(false)
     val isAccessibilityEnabled: StateFlow<Boolean> = _isAccessibilityEnabled.asStateFlow()
 
@@ -15,6 +23,9 @@ object DroidLinkRepository {
 
     private val _hostState = MutableStateFlow(HostServiceState())
     val hostState: StateFlow<HostServiceState> = _hostState.asStateFlow()
+
+    private val _debugLogs = MutableStateFlow<List<String>>(emptyList())
+    val debugLogs: StateFlow<List<String>> = _debugLogs.asStateFlow()
 
     fun setAccessibilityEnabled(enabled: Boolean) {
         _isAccessibilityEnabled.value = enabled
@@ -42,5 +53,18 @@ object DroidLinkRepository {
                 lastCommandLabel = label
             )
         }
+    }
+
+    fun addDebugLog(source: String, message: String) {
+        val stamp = timeFormat.get()?.format(Date()) ?: "--:--:--"
+        val entry = "[$stamp][$source] $message"
+        _debugLogs.update { list ->
+            val next = list + entry
+            if (next.size > MAX_LOG_LINES) next.takeLast(MAX_LOG_LINES) else next
+        }
+    }
+
+    fun clearDebugLogs() {
+        _debugLogs.value = emptyList()
     }
 }

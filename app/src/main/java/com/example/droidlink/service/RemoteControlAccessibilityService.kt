@@ -36,12 +36,21 @@ class RemoteControlAccessibilityService : AccessibilityService() {
         super.onServiceConnected()
         instance = this
         DroidLinkRepository.setAccessibilityEnabled(true)
+        val (w, h) = getScreenSize()
+        val canGestures = serviceInfo?.let {
+            (it.capabilities and android.accessibilityservice.AccessibilityServiceInfo.CAPABILITY_CAN_PERFORM_GESTURES) != 0
+        }
+        DroidLinkRepository.addDebugLog(
+            "Accessibility",
+            "Service connected (screen=${w}x${h}, canPerformGestures=$canGestures)"
+        )
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
         if (instance === this) {
             instance = null
             DroidLinkRepository.setAccessibilityEnabled(false)
+            DroidLinkRepository.addDebugLog("Accessibility", "Service unbound by system")
         }
         return super.onUnbind(intent)
     }
@@ -50,6 +59,7 @@ class RemoteControlAccessibilityService : AccessibilityService() {
         if (instance === this) {
             instance = null
             DroidLinkRepository.setAccessibilityEnabled(false)
+            DroidLinkRepository.addDebugLog("Accessibility", "Service destroyed")
         }
         super.onDestroy()
     }
@@ -67,6 +77,29 @@ class RemoteControlAccessibilityService : AccessibilityService() {
         }
     }
 
+    fun performSelfTestTap(
+        screenX: Float,
+        screenY: Float,
+        onResult: (ok: Boolean, detail: String) -> Unit
+    ) {
+        mainHandler.post {
+            val (w, h) = getScreenSize()
+            val maxX = (w - 2).coerceAtLeast(1).toFloat()
+            val maxY = (h - 2).coerceAtLeast(1).toFloat()
+            val x = screenX.coerceIn(1f, maxX)
+            val y = screenY.coerceIn(1f, maxY)
+            val tapPath = Path().apply {
+                moveTo(x, y)
+                lineTo((x + 1f).coerceAtMost(maxX), (y + 1f).coerceAtMost(maxY))
+            }
+            DroidLinkRepository.addDebugLog(
+                "Accessibility",
+                "Self-test tap at (${x.toInt()}, ${y.toInt()}) on ${w}x${h}"
+            )
+            performGesture(tapPath, 100L, "Self-Test Tap (${x.toInt()}, ${y.toInt()})", onResult)
+        }
+    }
+
     private fun executeCommandOnMainThread(
         jsonStr: String,
         onResult: ((ok: Boolean, detail: String) -> Unit)?
@@ -81,17 +114,21 @@ class RemoteControlAccessibilityService : AccessibilityService() {
                 "tap" -> {
                     val x = (json.getDouble("x").coerceIn(0.0, 1.0) * w).toFloat().coerceIn(1f, maxX)
                     val y = (json.getDouble("y").coerceIn(0.0, 1.0) * h).toFloat().coerceIn(1f, maxY)
-                    val duration = json.optLong("duration", 80L).coerceIn(60L, 2000L)
+                    val duration = json.optLong("duration", 100L).coerceIn(60L, 2000L)
                     val label = if (duration >= 300L) {
                         "Long press (${x.toInt()}, ${y.toInt()})"
                     } else {
                         "Tap (${x.toInt()}, ${y.toInt()})"
                     }
-                    // Many OEM Android touch dispatchers ignore zero-length paths; add a 0.5px sub-slop step.
+                    // Add a 1px sub-slop move so OEM touch dispatchers always emit DOWN -> MOVE -> UP.
                     val tapPath = Path().apply {
                         moveTo(x, y)
-                        lineTo((x + 0.5f).coerceAtMost(maxX), (y + 0.5f).coerceAtMost(maxY))
+                        lineTo((x + 1f).coerceAtMost(maxX), (y + 1f).coerceAtMost(maxY))
                     }
+                    DroidLinkRepository.addDebugLog(
+                        "Accessibility",
+                        "Dispatching $label dur=${duration}ms on ${w}x${h}"
+                    )
                     performGesture(tapPath, duration, label, onResult)
                 }
 
@@ -199,18 +236,21 @@ class RemoteControlAccessibilityService : AccessibilityService() {
             gesture,
             object : GestureResultCallback() {
                 override fun onCompleted(gestureDescription: GestureDescription?) {
+                    DroidLinkRepository.addDebugLog("Accessibility", "Gesture onCompleted: $label")
                     DroidLinkRepository.recordRemoteCommand(label)
                     onResult?.invoke(true, label)
                 }
 
                 override fun onCancelled(gestureDescription: GestureDescription?) {
                     Log.w(TAG, "Gesture cancelled by system: $label")
+                    DroidLinkRepository.addDebugLog("Accessibility", "Gesture onCancelled: $label")
                     onResult?.invoke(false, "Gesture cancelled by system")
                 }
             },
             mainHandler
         )
 
+        DroidLinkRepository.addDebugLog("Accessibility", "dispatchGesture accepted=$accepted ($label)")
         if (!accepted) {
             Log.w(TAG, "dispatchGesture returned false for: $label")
             onResult?.invoke(false, "dispatchGesture rejected ($label)")

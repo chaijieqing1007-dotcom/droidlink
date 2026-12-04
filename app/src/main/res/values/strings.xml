@@ -54,4 +54,9 @@
     <string name="mode_firebase_cloud">Firebase Cloud</string>
     <string name="mode_custom_ws">Custom WS</string>
     <string name="cloud_signaling_hint">Serverless cross-network signaling via Firebase Cloud Firestore. Share the same Room ID and optional PIN.</string>
+    <string name="btn_test_gesture">Test OS Touch</string>
+    <string name="btn_ping_host">Ping Host</string>
+    <string name="debug_console_title">Debug Console</string>
+    <string name="btn_copy_logs">Copy</string>
+    <string name="btn_clear_logs">Clear</string>
 </resources>

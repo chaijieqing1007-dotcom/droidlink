@@ -3,6 +3,7 @@ package com.example.droidlink.webrtc
 import android.content.Context
 import android.util.Log
 import com.example.droidlink.data.DroidLinkDefaults
+import com.example.droidlink.data.DroidLinkRepository
 import com.example.droidlink.data.FirestoreSignalingRepository
 import com.example.droidlink.data.GlobalAction
 import com.example.droidlink.data.RemoteCommand
@@ -411,13 +412,27 @@ class ViewerSessionManager(
 
                     override fun onDataChannel(dc: DataChannel?) {
                         dataChannel = dc
+                        val syncState: () -> Unit = {
+                            val st = dc?.state()
+                            val isOpen = st == DataChannel.State.OPEN
+                            DroidLinkRepository.addDebugLog("Viewer", "DataChannel state -> $st")
+                            _state.update {
+                                it.copy(
+                                    dataChannelOpen = isOpen,
+                                    phase = if (isOpen) ViewerConnectionPhase.CONNECTED else it.phase,
+                                    statusDetail = if (isOpen) "P2P Connected" else "DataChannel ${st?.name?.lowercase() ?: "closed"}"
+                                )
+                            }
+                        }
                         dc?.registerObserver(object : DataChannel.Observer {
                             override fun onBufferedAmountChange(prev: Long) {}
                             override fun onMessage(buffer: DataChannel.Buffer) {
                                 runCatching {
                                     val bytes = ByteArray(buffer.data.remaining())
                                     buffer.data.get(bytes)
-                                    val msg = JSONObject(String(bytes, Charsets.UTF_8))
+                                    val raw = String(bytes, Charsets.UTF_8)
+                                    DroidLinkRepository.addDebugLog("Viewer", "RX host: $raw")
+                                    val msg = JSONObject(raw)
                                     if (msg.optString("type") == "host-status") {
                                         val ok = msg.optBoolean("ok", true)
                                         val detail = msg.optString("message")
@@ -433,19 +448,16 @@ class ViewerSessionManager(
                                 }
                             }
                             override fun onStateChange() {
-                                val isOpen = dc.state() == DataChannel.State.OPEN
-                                _state.update {
-                                    it.copy(
-                                        dataChannelOpen = isOpen,
-                                        phase = if (isOpen) ViewerConnectionPhase.CONNECTED else it.phase,
-                                        statusDetail = if (isOpen) "P2P Connected" else "DataChannel Closed"
-                                    )
-                                }
+                                syncState()
                             }
                         })
+                        if (dc != null && dc.state() == DataChannel.State.OPEN) {
+                            syncState()
+                        }
                     }
 
                     override fun onIceConnectionChange(iceState: PeerConnection.IceConnectionState?) {
+                        DroidLinkRepository.addDebugLog("Viewer", "ICE state -> $iceState")
                         when (iceState) {
                             PeerConnection.IceConnectionState.CONNECTED,
                             PeerConnection.IceConnectionState.COMPLETED -> {
@@ -576,6 +588,10 @@ class ViewerSessionManager(
         sendCommand(RemoteCommand.Text(text))
     }
 
+    fun sendPing() {
+        sendCommand(RemoteCommand.Ping)
+    }
+
     fun updateVideoDimensions(width: Int, height: Int) {
         _state.update {
             it.copy(remoteVideoWidth = width, remoteVideoHeight = height)
@@ -586,6 +602,7 @@ class ViewerSessionManager(
         val dc = dataChannel
         val state = dc?.state()
         if (dc == null || state != DataChannel.State.OPEN) {
+            DroidLinkRepository.addDebugLog("Viewer", "TX blocked (DC=$state): ${command.toJsonString()}")
             _state.update {
                 it.copy(
                     statusDetail = "Control channel not ready (${state?.name?.lowercase() ?: "waiting"})"
@@ -593,12 +610,14 @@ class ViewerSessionManager(
             }
             return
         }
-        val bytes = command.toJsonString().toByteArray(Charsets.UTF_8)
+        val json = command.toJsonString()
+        val bytes = json.toByteArray(Charsets.UTF_8)
         val directBuffer = ByteBuffer.allocateDirect(bytes.size).apply {
             put(bytes)
             flip()
         }
-        dc.send(DataChannel.Buffer(directBuffer, false))
+        val sent = dc.send(DataChannel.Buffer(directBuffer, false))
+        DroidLinkRepository.addDebugLog("Viewer", "TX (sent=$sent): $json")
     }
 
     fun disconnect(preserveError: Boolean = false) {

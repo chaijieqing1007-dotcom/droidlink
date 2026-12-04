@@ -101,6 +101,7 @@ fun ViewerScreen(
     viewerState: ViewerSessionState,
     remoteVideoTrack: VideoTrack?,
     eglContext: EglBase.Context?,
+    debugLogs: List<String>,
     onSignalingModeChange: (SignalingMode) -> Unit,
     onWsUrlChange: (String) -> Unit,
     onRoomIdChange: (String) -> Unit,
@@ -111,6 +112,8 @@ fun ViewerScreen(
     onSwipe: (Float, Float, Float, Float, Long) -> Unit,
     onGlobalAction: (GlobalAction) -> Unit,
     onSendText: (String) -> Unit,
+    onPingHost: () -> Unit,
+    onClearDebugLogs: () -> Unit,
     onVideoDimensionsChanged: (Int, Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -575,9 +578,25 @@ fun ViewerScreen(
                             contentDescription = stringResource(R.string.btn_send_text)
                         )
                     }
+
+                    FilledTonalButton(
+                        onClick = onPingHost,
+                        enabled = viewerState.dataChannelOpen,
+                        shape = MaterialTheme.shapes.small,
+                        modifier = Modifier
+                            .height(52.dp)
+                            .testTag("viewer_ping_host_button")
+                    ) {
+                        Text(stringResource(R.string.btn_ping_host))
+                    }
                 }
             }
         }
+
+        DebugConsoleCard(
+            logs = debugLogs,
+            onClearLogs = onClearDebugLogs
+        )
     }
 }
 

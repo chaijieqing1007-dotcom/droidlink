@@ -401,6 +401,43 @@
       gap: 6px;
     }
 
+    .debug-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      margin-bottom: 6px;
+    }
+
+    .debug-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .debug-metrics {
+      font-size: 0.74rem;
+      color: var(--muted);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+
+    #debugLogBox {
+      margin: 0;
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: #cbd5e1;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.72rem;
+      line-height: 1.4;
+      max-height: 150px;
+      overflow: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
     .hidden {
       display: none !important;
     }
@@ -443,6 +480,7 @@
             <span id="statusDot" class="dot"></span>
             <span id="statusText">Disconnected</span>
           </div>
+          <button id="toggleDebugBtn" type="button" class="btn btn-secondary btn-sm">Debug</button>
           <button id="toggleSettingsBtn" type="button" class="btn btn-secondary btn-sm">Settings</button>
           <button id="quickDisconnectBtn" type="button" class="btn btn-danger btn-sm hidden">Disconnect</button>
         </div>
@@ -525,6 +563,20 @@
         </div>
       </div>
     </div>
+
+    <!-- Collapsible live WebRTC / Touch Debug Console -->
+    <div id="debugCard" class="card hidden">
+      <div class="debug-toolbar">
+        <span id="debugMetrics" class="debug-metrics">PC: none | ICE: none | DC: none | Video: 0x0</span>
+        <div class="debug-actions">
+          <button id="btnPingHost" type="button" class="btn btn-secondary btn-sm" disabled>Ping Host</button>
+          <button id="btnTestTap" type="button" class="btn btn-secondary btn-sm" disabled>Test Center Tap</button>
+          <button id="copyLogsBtn" type="button" class="btn btn-secondary btn-sm">Copy</button>
+          <button id="clearLogsBtn" type="button" class="btn btn-secondary btn-sm">Clear</button>
+        </div>
+      </div>
+      <pre id="debugLogBox">Debug console ready. Connect to inspect WebRTC, DataChannel, and touch events.</pre>
+    </div>
   </div>
 
   <script type="module">
@@ -606,6 +658,14 @@
     const btnFullscreen = document.getElementById("btnFullscreen");
     const textInput = document.getElementById("textInput");
     const sendTextBtn = document.getElementById("sendTextBtn");
+    const toggleDebugBtn = document.getElementById("toggleDebugBtn");
+    const debugCard = document.getElementById("debugCard");
+    const debugMetrics = document.getElementById("debugMetrics");
+    const debugLogBox = document.getElementById("debugLogBox");
+    const btnPingHost = document.getElementById("btnPingHost");
+    const btnTestTap = document.getElementById("btnTestTap");
+    const copyLogsBtn = document.getElementById("copyLogsBtn");
+    const clearLogsBtn = document.getElementById("clearLogsBtn");
 
     if (window.location.protocol === "file:") {
       fileProtocolBanner.classList.add("show");
@@ -616,6 +676,26 @@
     let currentUser = null;
     let isSessionActive = false;
     let settingsCollapsed = false;
+    const debugLines = [];
+
+    function updateDebugMetrics() {
+      const pcState = pc ? pc.connectionState : "none";
+      const iceState = pc ? pc.iceConnectionState : "none";
+      const dcState = dataChannel ? dataChannel.readyState : "none";
+      const vw = video.videoWidth || 0;
+      const vh = video.videoHeight || 0;
+      debugMetrics.textContent = `PC: ${pcState} | ICE: ${iceState} | DC: ${dcState} | Video: ${vw}x${vh}`;
+    }
+
+    function addDebugLog(msg) {
+      const now = new Date();
+      const ts = now.toTimeString().slice(0, 8) + "." + String(now.getMilliseconds()).padStart(3, "0");
+      debugLines.push(`[${ts}] ${msg}`);
+      if (debugLines.length > 80) debugLines.shift();
+      debugLogBox.textContent = debugLines.join("\n");
+      debugLogBox.scrollTop = debugLogBox.scrollHeight;
+      updateDebugMetrics();
+    }
 
     let ws = null;
     let pc = null;
@@ -668,6 +748,9 @@
       btnNotifications.disabled = !enabled;
       textInput.disabled = !enabled;
       sendTextBtn.disabled = !enabled;
+      btnPingHost.disabled = !enabled;
+      btnTestTap.disabled = !enabled;
+      updateDebugMetrics();
     }
 
     function setActiveSessionUi(active) {
@@ -797,6 +880,7 @@
 
     function createPeerConnection() {
       pc = new RTCPeerConnection(rtcConfig);
+      addDebugLog("PeerConnection created");
 
       pc.ontrack = (event) => {
         const stream = (event.streams && event.streams[0])
@@ -807,15 +891,20 @@
         touchOverlay.classList.add("active");
         emptyState.classList.add("hidden");
         setSettingsCollapsed(true);
+        addDebugLog(`ontrack (${event.track?.kind || "video"})`);
       };
 
       pc.ondatachannel = (event) => {
         dataChannel = event.channel;
-        dataChannel.onopen = () => {
+        addDebugLog(`ondatachannel label="${dataChannel.label}" readyState=${dataChannel.readyState}`);
+        const markOpen = () => {
           setStatus("P2P Connected", "connected");
           setControlsEnabled(true);
+          addDebugLog("DataChannel OPEN");
         };
+        dataChannel.onopen = markOpen;
         dataChannel.onmessage = (msgEvent) => {
+          addDebugLog(`RX host: ${msgEvent.data}`);
           try {
             const payload = JSON.parse(msgEvent.data);
             if (payload.type === "host-status" && payload.message) {
@@ -830,8 +919,15 @@
         };
         dataChannel.onclose = () => {
           setControlsEnabled(false);
+          addDebugLog("DataChannel CLOSED");
           if (isSessionActive) setStatus("DataChannel Closed", "error");
         };
+        dataChannel.onerror = (err) => {
+          addDebugLog(`DataChannel ERROR: ${err?.message || "unknown"}`);
+        };
+        if (dataChannel.readyState === "open") {
+          markOpen();
+        }
       };
 
       pc.onicecandidate = (event) => {
@@ -852,8 +948,13 @@
         }
       };
 
+      pc.oniceconnectionstatechange = () => {
+        addDebugLog(`ICE state -> ${pc?.iceConnectionState}`);
+      };
+
       pc.onconnectionstatechange = async () => {
         const st = pc?.connectionState;
+        addDebugLog(`PC state -> ${st}`);
         if (st === "connected") {
           setStatus("WebRTC: Connected", "connected");
           if (mode === "firebase" && activeRoomId) {
@@ -1160,14 +1261,40 @@
     }
 
     function sendCommand(payload) {
+      const json = JSON.stringify(payload);
       if (!dataChannel || dataChannel.readyState !== "open") {
         const dcState = dataChannel ? dataChannel.readyState : "waiting";
+        addDebugLog(`TX blocked (DC=${dcState}): ${json}`);
         setStatus(`Control channel not ready (${dcState})`, "busy");
         return false;
       }
-      dataChannel.send(JSON.stringify(payload));
+      dataChannel.send(json);
+      addDebugLog(`TX: ${json}`);
       return true;
     }
+
+    toggleDebugBtn.addEventListener("click", () => {
+      const hidden = debugCard.classList.toggle("hidden");
+      toggleDebugBtn.textContent = hidden ? "Debug" : "Hide Debug";
+      updateDebugMetrics();
+    });
+
+    btnPingHost.addEventListener("click", () => sendCommand({ type: "ping" }));
+    btnTestTap.addEventListener("click", () => sendCommand({ type: "tap", x: 0.5, y: 0.5, duration: 100 }));
+    copyLogsBtn.addEventListener("click", async () => {
+      const text = debugLines.join("\n") || "(no logs yet)";
+      try {
+        await navigator.clipboard.writeText(text);
+        setStatus("Debug logs copied", "connected");
+      } catch (_) {
+        addDebugLog("Clipboard copy unavailable in this browser context");
+      }
+    });
+    clearLogsBtn.addEventListener("click", () => {
+      debugLines.length = 0;
+      debugLogBox.textContent = "(cleared)";
+      updateDebugMetrics();
+    });
 
     btnBack.addEventListener("click", () => sendCommand({ type: "global", action: "back" }));
     btnHome.addEventListener("click", () => sendCommand({ type: "global", action: "home" }));
@@ -1246,13 +1373,15 @@
     touchOverlay.addEventListener("pointerdown", (e) => {
       if (e.pointerType === "mouse" && e.button !== 0) return;
       e.preventDefault();
+      const norm = getNormalizedCoords(e);
+      addDebugLog(`pointerdown (${e.pointerType}) norm=(${norm.x.toFixed(3)}, ${norm.y.toFixed(3)}) dc=${dataChannel?.readyState || "none"}`);
       if (!dataChannel || dataChannel.readyState !== "open") {
         const dcState = dataChannel ? dataChannel.readyState : "waiting";
         setStatus(`Control channel not ready (${dcState})`, "busy");
         return;
       }
       try { touchOverlay.setPointerCapture(e.pointerId); } catch (_) {}
-      dragStart = { ...getNormalizedCoords(e), time: Date.now() };
+      dragStart = { ...norm, time: Date.now() };
     });
 
     touchOverlay.addEventListener("pointerup", (e) => {
@@ -1264,7 +1393,7 @@
 
       if (dx < 0.015 && dy < 0.015) {
         showTapIndicator(e.clientX, e.clientY);
-        const duration = elapsed >= 350 ? Math.min(1500, elapsed) : 80;
+        const duration = elapsed >= 350 ? Math.min(1500, elapsed) : 100;
         if (sendCommand({ type: "tap", x: end.x, y: end.y, duration })) {
           const kind = duration >= 350 ? "Long press" : "Tap";
           setStatus(`Sent ${kind} (${Math.round(end.x * 100)}%, ${Math.round(end.y * 100)}%)`, "connected");

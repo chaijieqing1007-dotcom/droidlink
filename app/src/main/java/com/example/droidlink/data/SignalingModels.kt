@@ -80,6 +80,12 @@ sealed interface RemoteCommand {
             put("text", text)
         }.toString()
     }
+
+    data object Ping : RemoteCommand {
+        override fun toJsonString(): String = JSONObject().apply {
+            put("type", "ping")
+        }.toString()
+    }
 }
 
 data class HostServiceState(

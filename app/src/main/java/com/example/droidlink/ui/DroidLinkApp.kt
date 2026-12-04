@@ -132,6 +132,7 @@ private fun AuthenticatedDroidLinkApp(
     val hostState by viewModel.hostState.collectAsStateWithLifecycle()
     val viewerState by viewModel.viewerState.collectAsStateWithLifecycle()
     val remoteVideoTrack by viewModel.remoteVideoTrack.collectAsStateWithLifecycle()
+    val debugLogs by viewModel.debugLogs.collectAsStateWithLifecycle()
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         viewModel.refreshAccessibilityStatus(context)
@@ -318,6 +319,7 @@ private fun AuthenticatedDroidLinkApp(
                         isAccessibilityEnabled = isAccessibilityEnabled,
                         isAccessibilityEnabledInSettings = isAccessibilityEnabledInSettings,
                         hostState = hostState,
+                        debugLogs = debugLogs,
                         onSignalingModeChange = viewModel::updateSignalingMode,
                         onWsUrlChange = viewModel::updateWsUrl,
                         onRoomIdChange = viewModel::updateRoomId,
@@ -325,6 +327,8 @@ private fun AuthenticatedDroidLinkApp(
                         onOpenAccessibilitySettings = {
                             context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                         },
+                        onRunAccessibilitySelfTest = viewModel::runAccessibilitySelfTest,
+                        onClearDebugLogs = viewModel::clearDebugLogs,
                         onStartHost = {
                             val mgr = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE)
                                 as MediaProjectionManager
@@ -345,6 +349,7 @@ private fun AuthenticatedDroidLinkApp(
                         viewerState = viewerState,
                         remoteVideoTrack = remoteVideoTrack,
                         eglContext = viewModel.viewerEglContext,
+                        debugLogs = debugLogs,
                         onSignalingModeChange = viewModel::updateSignalingMode,
                         onWsUrlChange = viewModel::updateWsUrl,
                         onRoomIdChange = viewModel::updateRoomId,
@@ -355,6 +360,8 @@ private fun AuthenticatedDroidLinkApp(
                         onSwipe = viewModel::sendSwipe,
                         onGlobalAction = viewModel::sendGlobalAction,
                         onSendText = viewModel::sendRemoteText,
+                        onPingHost = viewModel::sendPing,
+                        onClearDebugLogs = viewModel::clearDebugLogs,
                         onVideoDimensionsChanged = viewModel::updateRemoteVideoDimensions
                     )
                 }

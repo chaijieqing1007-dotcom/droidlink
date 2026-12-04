@@ -46,6 +46,7 @@ class DroidLinkViewModel(
     val hostState: StateFlow<HostServiceState> = DroidLinkRepository.hostState
     val viewerState: StateFlow<ViewerSessionState> = viewerManager.state
     val remoteVideoTrack: StateFlow<VideoTrack?> = viewerManager.remoteVideoTrack
+    val debugLogs: StateFlow<List<String>> = DroidLinkRepository.debugLogs
 
     val viewerEglContext: EglBase.Context?
         get() = viewerManager.eglContext
@@ -122,6 +123,28 @@ class DroidLinkViewModel(
 
     fun sendRemoteText(text: String) {
         viewerManager.sendText(text)
+    }
+
+    fun sendPing() {
+        viewerManager.sendPing()
+    }
+
+    fun clearDebugLogs() {
+        DroidLinkRepository.clearDebugLogs()
+    }
+
+    fun runAccessibilitySelfTest(
+        targetScreenX: Float,
+        targetScreenY: Float,
+        onResult: (Boolean, String) -> Unit
+    ) {
+        val service = RemoteControlAccessibilityService.instance
+        if (service == null) {
+            DroidLinkRepository.addDebugLog("Accessibility", "Self-test skipped: service instance is null")
+            onResult(false, "Accessibility Service not bound")
+            return
+        }
+        service.performSelfTestTap(targetScreenX, targetScreenY, onResult)
     }
 
     fun updateRemoteVideoDimensions(width: Int, height: Int) {

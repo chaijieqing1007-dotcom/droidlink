@@ -123,10 +123,13 @@ class ScreenShareService : Service() {
     @Volatile
     private var isStopping = false
 
+    private var remoteDescriptionSet = false
+
     private val seenViewerCandidateIds: MutableSet<String> =
         Collections.synchronizedSet(mutableSetOf())
     private val pendingLocalCandidates: MutableList<IceCandidate> =
         Collections.synchronizedList(mutableListOf())
+    private val pendingRemoteCandidates: MutableList<IceCandidate> = mutableListOf()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -351,6 +354,8 @@ class ScreenShareService : Service() {
             disconnectGraceJob?.cancel()
             disconnectGraceJob = null
             wasDataChannelOpen = false
+            remoteDescriptionSet = false
+            pendingRemoteCandidates.clear()
 
             dataChannel?.close()
             dataChannel?.dispose()
@@ -398,6 +403,7 @@ class ScreenShareService : Service() {
                     }
 
                     override fun onIceConnectionChange(state: PeerConnection.IceConnectionState?) {
+                        DroidLinkRepository.addDebugLog("Host", "ICE state -> $state")
                         when (state) {
                             PeerConnection.IceConnectionState.CONNECTED,
                             PeerConnection.IceConnectionState.COMPLETED -> {
@@ -454,42 +460,56 @@ class ScreenShareService : Service() {
             pc?.addTrack(track, listOf("screen-stream"))
             val dc = pc?.createDataChannel("control", DataChannel.Init())
             dataChannel = dc
+            val updateDcState: () -> Unit = {
+                val state = dc?.state()
+                val isOpen = state == DataChannel.State.OPEN
+                DroidLinkRepository.addDebugLog("Host", "DataChannel state -> $state")
+                if (isOpen) {
+                    wasDataChannelOpen = true
+                }
+                DroidLinkRepository.updateHostState {
+                    it.copy(
+                        dataChannelOpen = isOpen,
+                        phase = if (isOpen) HostConnectionPhase.CONNECTED else it.phase,
+                        statusDetail = if (isOpen) {
+                            "Control channel active ($roomId)"
+                        } else {
+                            it.statusDetail
+                        }
+                    )
+                }
+                if (!isOpen && wasDataChannelOpen &&
+                    (state == DataChannel.State.CLOSED || state == DataChannel.State.CLOSING) &&
+                    !isStopping && myGeneration == sessionGeneration
+                ) {
+                    serviceScope?.launch {
+                        handleViewerDisconnected(myGeneration)
+                    }
+                }
+            }
             dc?.registerObserver(object : DataChannel.Observer {
                 override fun onBufferedAmountChange(prev: Long) {}
 
                 override fun onStateChange() {
-                    val state = dc.state()
-                    val isOpen = state == DataChannel.State.OPEN
-                    if (isOpen) {
-                        wasDataChannelOpen = true
-                    }
-                    DroidLinkRepository.updateHostState {
-                        it.copy(
-                            dataChannelOpen = isOpen,
-                            phase = if (isOpen) HostConnectionPhase.CONNECTED else it.phase,
-                            statusDetail = if (isOpen) {
-                                "Control channel active ($roomId)"
-                            } else {
-                                it.statusDetail
-                            }
-                        )
-                    }
-                    if (!isOpen && wasDataChannelOpen &&
-                        (state == DataChannel.State.CLOSED || state == DataChannel.State.CLOSING) &&
-                        !isStopping && myGeneration == sessionGeneration
-                    ) {
-                        serviceScope?.launch {
-                            handleViewerDisconnected(myGeneration)
-                        }
-                    }
+                    updateDcState()
                 }
 
                 override fun onMessage(buffer: DataChannel.Buffer) {
                     val bytes = ByteArray(buffer.data.remaining())
                     buffer.data.get(bytes)
                     val commandJson = String(bytes, Charsets.UTF_8)
+                    DroidLinkRepository.addDebugLog("Host", "RX DC: $commandJson")
+                    val cmdType = runCatching { JSONObject(commandJson).optString("type") }.getOrDefault("")
                     val accessibility = RemoteControlAccessibilityService.instance
+                    if (cmdType == "ping") {
+                        val accSetting = DroidLinkRepository.isAccessibilityEnabledInSettings.value
+                        val msg = "Pong! AccBound=${accessibility != null}, AccSetting=$accSetting"
+                        DroidLinkRepository.recordRemoteCommand(msg)
+                        sendHostStatusToViewer(ok = accessibility != null, message = msg)
+                        return
+                    }
                     if (accessibility == null) {
+                        DroidLinkRepository.addDebugLog("Host", "Rejected: AccessibilityService.instance is null")
                         DroidLinkRepository.recordRemoteCommand("Ignored: Accessibility OFF")
                         sendHostStatusToViewer(
                             ok = false,
@@ -505,7 +525,52 @@ class ScreenShareService : Service() {
                     }
                 }
             })
+            if (dc?.state() == DataChannel.State.OPEN) {
+                updateDcState()
+            }
         }
+    }
+
+    private fun addOrQueueRemoteCandidate(candidate: IceCandidate) {
+        synchronized(pcLock) {
+            val pc = peerConnection
+            if (pc != null && remoteDescriptionSet) {
+                val added = pc.addIceCandidate(candidate)
+                if (!added) {
+                    DroidLinkRepository.addDebugLog("Host", "addIceCandidate returned false")
+                }
+            } else {
+                pendingRemoteCandidates.add(candidate)
+            }
+        }
+    }
+
+    private fun applyRemoteAnswer(sdpText: String) {
+        val pc = synchronized(pcLock) { peerConnection } ?: return
+        val sdp = SessionDescription(SessionDescription.Type.ANSWER, sdpText)
+        pc.setRemoteDescription(
+            object : SimpleSdpObserver() {
+                override fun onSetSuccess() {
+                    synchronized(pcLock) {
+                        remoteDescriptionSet = true
+                        val queued = pendingRemoteCandidates.toList()
+                        pendingRemoteCandidates.clear()
+                        for (c in queued) {
+                            peerConnection?.addIceCandidate(c)
+                        }
+                        DroidLinkRepository.addDebugLog(
+                            "Host",
+                            "Answer applied; flushed ${queued.size} viewer ICE candidates"
+                        )
+                    }
+                }
+
+                override fun onSetFailure(err: String?) {
+                    DroidLinkRepository.addDebugLog("Host", "setRemoteDescription(ANSWER) failed: $err")
+                }
+            },
+            sdp
+        )
     }
 
     private fun sendHostStatusToViewer(ok: Boolean, message: String) {
@@ -521,7 +586,8 @@ class ScreenShareService : Service() {
             put(bytes)
             flip()
         }
-        dc.send(DataChannel.Buffer(directBuffer, false))
+        val sent = dc.send(DataChannel.Buffer(directBuffer, false))
+        DroidLinkRepository.addDebugLog("Host", "TX host-status (sent=$sent, ok=$ok): $message")
     }
 
     private suspend fun handleViewerDisconnected(expectedGeneration: Long) {
@@ -605,7 +671,7 @@ class ScreenShareService : Service() {
                                 continue
                             }
                             if (seenViewerCandidateIds.add(record.id)) {
-                                peerConnection?.addIceCandidate(
+                                addOrQueueRemoteCandidate(
                                     IceCandidate(
                                         record.sdpMid,
                                         record.sdpMLineIndex,
@@ -665,11 +731,8 @@ class ScreenShareService : Service() {
                     ) {
                         answerAppliedForViewer = true
                         lastAppliedAnswerSdp = room.answerSdp
-                        val sdp = SessionDescription(
-                            SessionDescription.Type.ANSWER,
-                            room.answerSdp
-                        )
-                        peerConnection?.setRemoteDescription(SimpleSdpObserver(), sdp)
+                        DroidLinkRepository.addDebugLog("Host", "Applying Firebase viewer Answer SDP")
+                        applyRemoteAnswer(room.answerSdp)
                     }
                 }
             } catch (e: CancellationException) {
@@ -763,16 +826,13 @@ class ScreenShareService : Service() {
                             }
 
                             "answer" -> {
-                                val sdp = SessionDescription(
-                                    SessionDescription.Type.ANSWER,
-                                    msg.getString("sdp")
-                                )
-                                peerConnection?.setRemoteDescription(SimpleSdpObserver(), sdp)
+                                DroidLinkRepository.addDebugLog("Host", "Applying WS viewer Answer SDP")
+                                applyRemoteAnswer(msg.getString("sdp"))
                             }
 
                             "ice-candidate" -> {
                                 val c = msg.optJSONObject("candidate") ?: return
-                                peerConnection?.addIceCandidate(
+                                addOrQueueRemoteCandidate(
                                     IceCandidate(
                                         c.optString("sdpMid"),
                                         c.optInt("sdpMLineIndex"),
@@ -828,7 +888,18 @@ class ScreenShareService : Service() {
         peerConnection?.createOffer(
             object : SimpleSdpObserver() {
                 override fun onCreateSuccess(sdp: SessionDescription) {
-                    peerConnection?.setLocalDescription(SimpleSdpObserver(), sdp)
+                    DroidLinkRepository.addDebugLog(
+                        "Host",
+                        "Offer created (hasDataChannel=${sdp.description.contains("webrtc-datachannel")})"
+                    )
+                    peerConnection?.setLocalDescription(
+                        object : SimpleSdpObserver() {
+                            override fun onSetFailure(err: String?) {
+                                DroidLinkRepository.addDebugLog("Host", "setLocalDescription(OFFER) failed: $err")
+                            }
+                        },
+                        sdp
+                    )
                     if (signalingMode == SignalingMode.FIREBASE_CLOUD) {
                         serviceScope?.launch {
                             firestoreRepo?.publishOffer(roomId, sdp.description)
@@ -841,6 +912,10 @@ class ScreenShareService : Service() {
                             }.toString()
                         )
                     }
+                }
+
+                override fun onCreateFailure(err: String?) {
+                    DroidLinkRepository.addDebugLog("Host", "createOffer failed: $err")
                 }
             },
             MediaConstraints()
@@ -858,10 +933,14 @@ class ScreenShareService : Service() {
         offerSentForViewer = false
         answerAppliedForViewer = false
         wasDataChannelOpen = false
+        remoteDescriptionSet = false
         lastAppliedAnswerSdp = ""
         lastHandledJoinAt = null
         seenViewerCandidateIds.clear()
         pendingLocalCandidates.clear()
+        synchronized(pcLock) {
+            pendingRemoteCandidates.clear()
+        }
 
         disconnectGraceJob?.cancel()
         disconnectGraceJob = null
